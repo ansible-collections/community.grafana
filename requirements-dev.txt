@@ -1,0 +1,12 @@
+# Tools for developing and testing this collection locally.
+#   python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
+#
+# Running tests also requires docker or podman.
+
+# Test runner (see noxfile.py, antsibull-nox.toml and the Makefile)
+nox>=2025.02.09
+antsibull-nox
+
+# Python formatting and linting (same tools as .github/workflows/lint.yml)
+black
+ruff
