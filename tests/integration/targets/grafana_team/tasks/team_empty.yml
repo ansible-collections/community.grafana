@@ -14,8 +14,7 @@
       - result.team.name == 'grafana working group'
       - result.team.email == 'foo.bar@example.com'
       - result.team.memberCount == 1
-      # ansible-core > 2.23 - secret masking changed to REDACTED
-      - result.team.members[0] in ['$REDACTED$@localhost', '********@localhost']
+      - result.team.members | map('regex_replace', '^\\*{8}@', 'admin@') | list == ['admin@localhost']
 
 - name: Check idempotency on team creation
   community.grafana.grafana_team:
@@ -31,8 +30,7 @@
       - result.team.name == 'grafana working group'
       - result.team.email == 'foo.bar@example.com'
       - result.team.memberCount == 1
-      # ansible-core > 2.23 - secret masking changed to REDACTED
-      - result.team.members[0] in ['$REDACTED$@localhost', '********@localhost']
+      - result.team.members | map('regex_replace', '^\\*{8}@', 'admin@') | list == ['admin@localhost']
 
 - name: Delete team
   ansible.builtin.import_tasks:

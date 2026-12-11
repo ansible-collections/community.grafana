@@ -11,11 +11,6 @@
     state: present
   register: result
 
-- name: Set expected team members
-  ansible.builtin.set_fact:
-    expected_members: "{{ auto_member | ternary(['********@localhost', 'jane.doe@example.com', 'john+doe@example.com'], ['jane.doe@example.com', 'john+doe@example.com'])
-      }}"
-
 - name: Check create a Team with members
   ansible.builtin.assert:
     that:
@@ -23,8 +18,8 @@
       - result.team.name == 'grafana working group'
       - result.team.orgId == team_create_org_result.org.id
       - result.team.email == 'foo.bar@example.com'
-      - result.team.memberCount == (expected_members|length)
-      - result.team.members == expected_members
+      - result.team.memberCount == 3
+      - result.team.members | map('regex_replace', '^\\*{8}@', 'admin@') | list == ['admin@localhost', 'jane.doe@example.com', 'john+doe@example.com']
 
 - name: Ensure a Team exists with member not enforced
   community.grafana.grafana_team:
@@ -44,13 +39,8 @@
       - result.team.name == 'grafana working group'
       - result.team.orgId == team_create_org_result.org.id
       - result.team.email == 'foo.bar@example.com'
-      - result.team.memberCount == (expected_members|length)
-      - result.team.members == expected_members
-
-- name: Set enforced and expected team members
-  ansible.builtin.set_fact:
-    enforced_members: "{{ auto_member | ternary(['admin@localhost', 'john+doe@example.com'], ['john+doe@example.com']) }}"
-    expected_members: "{{ auto_member | ternary(['********@localhost', 'john+doe@example.com'], ['john+doe@example.com']) }}"
+      - result.team.memberCount == 3
+      - result.team.members | map('regex_replace', '^\\*{8}@', 'admin@') | list == ['admin@localhost', 'jane.doe@example.com', 'john+doe@example.com']
 
 - name: Ensure a Team exists with member enforced
   community.grafana.grafana_team:
@@ -58,7 +48,9 @@
     org_id: "{{ team_create_org_result.org.id if team_include.org_id | default(false) else omit }}"
     org_name: "{{ team_create_org_result.org.name if team_include.org_name | default(false) else omit }}"
     email: foo.bar@example.com
-    members: "{{ enforced_members }}"
+    members:
+      - admin@localhost
+      - john+doe@example.com
     enforce_members: true
     state: present
   register: result
@@ -70,8 +62,8 @@
       - result.team.name == 'grafana working group'
       - result.team.orgId == team_create_org_result.org.id
       - result.team.email == 'foo.bar@example.com'
-      - result.team.memberCount == (expected_members|length)
-      - result.team.members == expected_members
+      - result.team.memberCount == 2
+      - result.team.members | map('regex_replace', '^\\*{8}@', 'admin@') | list == ['admin@localhost', 'john+doe@example.com']
 
 - name: Ensure a Team exists with members omitted
   community.grafana.grafana_team:
@@ -89,8 +81,8 @@
       - result.team.name == 'grafana working group'
       - result.team.orgId == team_create_org_result.org.id
       - result.team.email == 'foo.bar@example.com'
-      - result.team.memberCount == (expected_members|length)
-      - result.team.members == expected_members
+      - result.team.memberCount == 2
+      - result.team.members | map('regex_replace', '^\\*{8}@', 'admin@') | list == ['admin@localhost', 'john+doe@example.com']
 
 - name: Add new member to existing Team
   community.grafana.grafana_team:
@@ -104,11 +96,6 @@
     state: present
   register: result
 
-- name: Set expected team members after adding a member
-  ansible.builtin.set_fact:
-    expected_members: "{{ auto_member | ternary(['********@localhost', 'jane.doe@example.com', 'john+doe@example.com'], ['jane.doe@example.com', 'john+doe@example.com'])
-      }}"
-
 - name: Check add new member to existing Team
   ansible.builtin.assert:
     that:
@@ -116,8 +103,8 @@
       - result.team.name == 'grafana working group'
       - result.team.orgId == team_create_org_result.org.id
       - result.team.email == 'foo.bar@example.com'
-      - result.team.memberCount == (expected_members|length)
-      - result.team.members == expected_members
+      - result.team.memberCount == 3
+      - result.team.members | map('regex_replace', '^\\*{8}@', 'admin@') | list == ['admin@localhost', 'jane.doe@example.com', 'john+doe@example.com']
 
 - name: Delete team
   ansible.builtin.import_tasks:
