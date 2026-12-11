@@ -668,23 +668,18 @@ def main():
             result = grafana_export_dashboard(module, module.params)
     except GrafanaAPIException as e:
         module.fail_json(failed=True, msg="error : %s" % to_native(e))
-        return
     except GrafanaMalformedJson as e:
         module.fail_json(failed=True, msg="error : %s" % to_native(e))
-        return
     except GrafanaDeleteException as e:
         module.fail_json(
             failed=True, msg="error : Can't delete dashboard : %s" % to_native(e)
         )
-        return
     except GrafanaExportException as e:
         module.fail_json(
             failed=True, msg="error : Can't export dashboard : %s" % to_native(e)
         )
-        return
 
     module.exit_json(failed=False, **result)
-    return
 
 
 if __name__ == "__main__":
