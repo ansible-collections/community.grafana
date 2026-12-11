@@ -107,6 +107,6 @@ if __name__ == "__main__":
     if sys.argv[1] == "ansible-nox":
         # antsibull-nox names its sessions after bare versions, e.g.
         # ansible-test-units-2.21 rather than stable-2.21. The nox unit tests
-        # do not run against milestone.
+        # do not run against milestone; sanity.yml adds it with a matrix include.
         versions = [v.removeprefix("stable-") for v in versions if v != "milestone"]
     print(json.dumps(versions))
