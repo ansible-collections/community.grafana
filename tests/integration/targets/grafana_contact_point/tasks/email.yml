@@ -9,10 +9,12 @@
       - foo@example.org
       - bar@example.org
 
-- ansible.builtin.debug:
+- name: Show create email contact point result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check create email contact point
+  ansible.builtin.assert:
     that:
       - result.changed
       - result.state == "present"
@@ -30,10 +32,12 @@
       - foo@example.org
       - bar@example.org
 
-- ansible.builtin.debug:
+- name: Show create email contact point (idempotency) result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check create email contact point (idempotency)
+  ansible.builtin.assert:
     that:
       - not result.changed
       - result.state == "present"
@@ -51,10 +55,12 @@
       - foo@example-update.org
       - bar@example-update.org
 
-- ansible.builtin.debug:
+- name: Show update email contact point result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check update email contact point
+  ansible.builtin.assert:
     that:
       - result.changed
       - result.state == "present"
@@ -69,10 +75,12 @@
     uid: email
     state: absent
 
-- ansible.builtin.debug:
+- name: Show delete email contact point result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check delete email contact point
+  ansible.builtin.assert:
     that:
       - result.changed
       - result.state == "absent"
@@ -84,10 +92,12 @@
     uid: email
     state: absent
 
-- ansible.builtin.debug:
+- name: Show delete email contact point (idempotency) result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check delete email contact point (idempotency)
+  ansible.builtin.assert:
     that:
       - not result.changed
       - result.state == "absent"

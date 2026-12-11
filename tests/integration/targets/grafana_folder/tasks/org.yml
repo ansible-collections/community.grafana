@@ -1,53 +1,62 @@
 ---
-- module_defaults:
+- name: Test folders by org_name
+  module_defaults:
     community.grafana.grafana_folder:
       grafana_url: "{{ grafana_url }}"
       grafana_user: "{{ grafana_username }}"
       grafana_password: "{{ grafana_password }}"
       org_name: "Main Org."
   block:
+    - name: Create a Folder - check mode
+      community.grafana.grafana_folder:
+        title: grafana_working_group
+        state: present
+      check_mode: true
+      register: create_check
+
     - name: Create a Folder
       community.grafana.grafana_folder:
         title: grafana_working_group
         state: present
-      register: result
+      register: create
 
-    - ansible.builtin.assert:
-        that:
-          - result.changed == true
-          - result.folder.title == 'grafana_working_group'
-      when: not ansible_check_mode
-
-    - name: Test folder creation idempotency
+    - name: Create a Folder - idempotency
       community.grafana.grafana_folder:
         title: grafana_working_group
         state: present
-      register: result
+      register: create_idemp
 
-    - ansible.builtin.assert:
+    - name: Check creates
+      ansible.builtin.assert:
         that:
-          - result.changed == false
-          - result.folder.title == 'grafana_working_group'
-      when: not ansible_check_mode
+          - create_check is ansible.builtin.skipped
+          - create is ansible.builtin.changed
+          - create_idemp is not ansible.builtin.changed
+          - create.folder.title == 'grafana_working_group'
+          - create_idemp.folder.title == 'grafana_working_group'
+
+    - name: Delete a Folder - check mode
+      community.grafana.grafana_folder:
+        title: grafana_working_group
+        state: absent
+      check_mode: true
+      register: delete_check
 
     - name: Delete a Folder
       community.grafana.grafana_folder:
         title: grafana_working_group
         state: absent
-      register: result
+      register: delete
 
-    - ansible.builtin.assert:
-        that:
-          - result.changed == true
-      when: not ansible_check_mode
-
-    - name: Test folder deletion idempotency
+    - name: Delete a Folder - idempotency
       community.grafana.grafana_folder:
         title: grafana_working_group
         state: absent
-      register: result
+      register: delete_idemp
 
-    - ansible.builtin.assert:
+    - name: Check deletes
+      ansible.builtin.assert:
         that:
-          - result.changed == false
-      when: not ansible_check_mode
+          - delete_check is ansible.builtin.skipped
+          - delete is ansible.builtin.changed
+          - delete_idemp is not ansible.builtin.changed

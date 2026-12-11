@@ -1,38 +1,44 @@
 ---
-- module_defaults:
+- name: Test parent folders
+  module_defaults:
     community.grafana.grafana_folder:
       grafana_url: "{{ grafana_url }}"
       grafana_user: "{{ grafana_username }}"
       grafana_password: "{{ grafana_password }}"
       uid: "parent"
   block:
+    - name: Create a parent Folder - check mode
+      community.grafana.grafana_folder:
+        title: grafana_working_group
+        state: present
+      check_mode: true
+      register: create_parent_check
+
     - name: Create a parent Folder
       community.grafana.grafana_folder:
         title: grafana_working_group
         state: present
-      register: result
+      register: create_parent
 
-    - ansible.builtin.assert:
-        that:
-          - result.changed == true
-          - result.folder.title == 'grafana_working_group'
-          - result.folder.uid == 'parent'
-      when: not ansible_check_mode
-
-    - name: Test folder parent creation idempotency
+    - name: Create a parent Folder - idempotency
       community.grafana.grafana_folder:
         title: grafana_working_group
         state: present
-      register: result
+      register: create_parent_idemp
 
-    - ansible.builtin.assert:
+    - name: Check parent creates
+      ansible.builtin.assert:
         that:
-          - result.changed == false
-          - result.folder.title == 'grafana_working_group'
-          - result.folder.uid == 'parent'
-      when: not ansible_check_mode
+          - create_parent_check is ansible.builtin.skipped
+          - create_parent is ansible.builtin.changed
+          - create_parent_idemp is not ansible.builtin.changed
+          - create_parent.folder.title == 'grafana_working_group'
+          - create_parent.folder.uid == 'parent'
+          - create_parent_idemp.folder.title == 'grafana_working_group'
+          - create_parent_idemp.folder.uid == 'parent'
 
-    - module_defaults:
+    - name: Test sub folders
+      module_defaults:
         community.grafana.grafana_folder:
           grafana_url: "{{ grafana_url }}"
           grafana_user: "{{ grafana_username }}"
@@ -40,74 +46,86 @@
           uid: "sub"
           parent_uid: "parent"
       block:
+        - name: Create a sub Folder - check mode
+          community.grafana.grafana_folder:
+            title: grafana_working_group
+            state: present
+          check_mode: true
+          register: create_sub_check
+
         - name: Create a sub Folder
           community.grafana.grafana_folder:
             title: grafana_working_group
             state: present
-          register: result
+          register: create_sub
 
-        - ansible.builtin.assert:
-            that:
-              - result.changed == true
-              - result.folder.title == 'grafana_working_group'
-              - result.folder.uid == 'sub'
-              - result.folder.parentUid == 'parent'
-          when: not ansible_check_mode
-
-        - name: Test sub folder creation idempotency
+        - name: Create a sub Folder - idempotency
           community.grafana.grafana_folder:
             title: grafana_working_group
             state: present
-          register: result
+          register: create_sub_idemp
 
-        - ansible.builtin.assert:
+        - name: Check sub creates
+          ansible.builtin.assert:
             that:
-              - result.changed == false
-              - result.folder.title == 'grafana_working_group'
-              - result.folder.uid == 'sub'
-              - result.folder.parentUid == 'parent'
-          when: not ansible_check_mode
+              - create_sub_check is ansible.builtin.skipped
+              - create_sub is ansible.builtin.changed
+              - create_sub_idemp is not ansible.builtin.changed
+              - create_sub.folder.title == 'grafana_working_group'
+              - create_sub.folder.uid == 'sub'
+              - create_sub.folder.parentUid == 'parent'
+              - create_sub_idemp.folder.title == 'grafana_working_group'
+              - create_sub_idemp.folder.uid == 'sub'
+              - create_sub_idemp.folder.parentUid == 'parent'
 
-        - name: Delete sub Folder
+        - name: Delete a sub Folder - check mode
           community.grafana.grafana_folder:
             title: grafana_working_group
             state: absent
-          register: result
+          check_mode: true
+          register: delete_sub_check
 
-        - ansible.builtin.assert:
-            that:
-              - result.changed == true
-          when: not ansible_check_mode
-
-        - name: Test sub folder deletion idempotency
+        - name: Delete a sub Folder
           community.grafana.grafana_folder:
             title: grafana_working_group
             state: absent
-          register: result
+          register: delete_sub
 
-        - ansible.builtin.assert:
+        - name: Delete a sub Folder - idempotency
+          community.grafana.grafana_folder:
+            title: grafana_working_group
+            state: absent
+          register: delete_sub_idemp
+
+        - name: Check sub deletes
+          ansible.builtin.assert:
             that:
-              - result.changed == false
-          when: not ansible_check_mode
+              - delete_sub_check is ansible.builtin.skipped
+              - delete_sub is ansible.builtin.changed
+              - delete_sub_idemp is not ansible.builtin.changed
 
-    - name: Delete a Folder
+    - name: Delete a parent Folder - check mode
       community.grafana.grafana_folder:
         title: grafana_working_group
         state: absent
-      register: result
+      check_mode: true
+      register: delete_parent_check
 
-    - ansible.builtin.assert:
-        that:
-          - result.changed == true
-      when: not ansible_check_mode
-
-    - name: Test folder deletion idempotency
+    - name: Delete a parent Folder
       community.grafana.grafana_folder:
         title: grafana_working_group
         state: absent
-      register: result
+      register: delete_parent
 
-    - ansible.builtin.assert:
+    - name: Delete a parent Folder - idempotency
+      community.grafana.grafana_folder:
+        title: grafana_working_group
+        state: absent
+      register: delete_parent_idemp
+
+    - name: Check parent deletes
+      ansible.builtin.assert:
         that:
-          - result.changed == false
-      when: not ansible_check_mode
+          - delete_parent_check is ansible.builtin.skipped
+          - delete_parent is ansible.builtin.changed
+          - delete_parent_idemp is not ansible.builtin.changed

@@ -9,10 +9,12 @@
     threema_recipient_id: yyyyyyyy
     threema_api_secret: zzz
 
-- ansible.builtin.debug:
+- name: Show create threema contact point result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check create threema contact point
+  ansible.builtin.assert:
     that:
       - result.changed
       - result.state == "present"
@@ -30,10 +32,12 @@
     threema_recepient_id: yyy
     threema_api_secret: zzz
 
-- ansible.builtin.debug:
+- name: Show create threema contact point (idempotency) result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check create threema contact point (idempotency)
+  ansible.builtin.assert:
     that:
       - not result.changed
       - result.state == "present"
@@ -51,10 +55,12 @@
     threema_recipient_id: yyyyyyyy-update
     threema_api_secret: zzz-update
 
-- ansible.builtin.debug:
+- name: Show update threema contact point result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check update threema contact point
+  ansible.builtin.assert:
     that:
       - result.changed
       - result.state == "present"
@@ -69,10 +75,12 @@
     uid: threema
     state: absent
 
-- ansible.builtin.debug:
+- name: Show delete threema contact point result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check delete threema contact point
+  ansible.builtin.assert:
     that:
       - result.changed
       - result.state == "absent"
@@ -84,10 +92,12 @@
     uid: threema
     state: absent
 
-- ansible.builtin.debug:
+- name: Show delete threema contact point (idempotency) result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check delete threema contact point (idempotency)
+  ansible.builtin.assert:
     that:
       - not result.changed
       - result.state == "absent"

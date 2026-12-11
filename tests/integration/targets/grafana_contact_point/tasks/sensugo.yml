@@ -8,10 +8,12 @@
     sensugo_url: https://example.org
     sensugo_api_key: testapikey
 
-- ansible.builtin.debug:
+- name: Show create sensugo contact point result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check create sensugo contact point
+  ansible.builtin.assert:
     that:
       - result.changed
       - result.state == "present"
@@ -28,10 +30,12 @@
     sensugo_url: https://example.org
     sensugo_api_key: testapikey
 
-- ansible.builtin.debug:
+- name: Show create sensugo contact point result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check create sensugo contact point
+  ansible.builtin.assert:
     that:
       - not result.changed
       - result.state == "present"
@@ -48,10 +52,12 @@
     sensugo_url: https://example-update.org
     sensugo_api_key: testapikey-update
 
-- ansible.builtin.debug:
+- name: Show update sensugo contact point result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check update sensugo contact point
+  ansible.builtin.assert:
     that:
       - result.changed
       - result.state == "present"
@@ -66,10 +72,12 @@
     uid: sensugo
     state: absent
 
-- ansible.builtin.debug:
+- name: Show delete sensugo contact point result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check delete sensugo contact point
+  ansible.builtin.assert:
     that:
       - result.changed
       - result.state == "absent"
@@ -81,10 +89,12 @@
     uid: sensugo
     state: absent
 
-- ansible.builtin.debug:
+- name: Show delete sensugo contact point (idempotency) result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check delete sensugo contact point (idempotency)
+  ansible.builtin.assert:
     that:
       - not result.changed
       - result.state == "absent"

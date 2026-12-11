@@ -17,10 +17,12 @@
     max_concurrent_shard_requests: 42
     tls_ca_cert: /etc/ssl/certs/ca.pem
 
-- ansible.builtin.debug:
+- name: Show create elasticsearch datasource with legacy elasticsearch format result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check create elasticsearch datasource with legacy elasticsearch format
+  ansible.builtin.assert:
     that:
       - result.changed
       - result.datasource.basicAuth
@@ -60,10 +62,12 @@
     max_concurrent_shard_requests: 42
     tls_ca_cert: /etc/ssl/certs/ca.pem
 
-- ansible.builtin.debug:
+- name: Show create elasticsearch datasource with new elsaticsearch version format result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check create elasticsearch datasource with new elsaticsearch version format
+  ansible.builtin.assert:
     that:
       - result.changed
       - result.datasource.basicAuth
@@ -103,10 +107,12 @@
     max_concurrent_shard_requests: 42
     tls_ca_cert: /etc/ssl/certs/ca.pem
 
-- ansible.builtin.debug:
+- name: Show elasticsearch datasource creation idempotency result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Verify elasticsearch datasource creation idempotency
+  ansible.builtin.assert:
     that:
       - not result.changed
       - result.datasource.basicAuth
@@ -145,10 +151,12 @@
     max_concurrent_shard_requests: 42
     tls_ca_cert: /etc/ssl/certs/ca.pem
 
-- ansible.builtin.debug:
+- name: Show update elasticsearch datasource creation result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check update elasticsearch datasource creation
+  ansible.builtin.assert:
     that:
       - result.changed
       - result.datasource.basicAuth
@@ -192,10 +200,12 @@
     additional_secure_json_data:
       secureTest: secure
 
-- ansible.builtin.debug:
+- name: Show update elasticsearch datasource (ignoring secureJsonData) result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check update elasticsearch datasource (ignoring secureJsonData)
+  ansible.builtin.assert:
     that:
       - result.changed
       - result.datasource.basicAuth
@@ -240,10 +250,12 @@
     additional_secure_json_data:
       secureTest: secure
 
-- ansible.builtin.debug:
+- name: Show update elasticsearch datasource (including secureJsonData) result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check update elasticsearch datasource (including secureJsonData)
+  ansible.builtin.assert:
     that:
       - result.changed
       - result.datasource.basicAuth
@@ -274,7 +286,8 @@
     name: datasource/elasticLegacy
     state: absent
 
-- ansible.builtin.assert:
+- name: Check delete elasticsearch legacy datasource
+  ansible.builtin.assert:
     that:
       - result.changed
 
@@ -284,7 +297,8 @@
     name: datasource/elasticLegacy
     state: absent
 
-- ansible.builtin.assert:
+- name: Check delete elasticsearch legacy datasource (idempotency)
+  ansible.builtin.assert:
     that:
       - not result.changed
 
@@ -294,7 +308,8 @@
     name: datasource/elastic
     state: absent
 
-- ansible.builtin.assert:
+- name: Check delete elasticsearch datasource
+  ansible.builtin.assert:
     that:
       - result.changed
 
@@ -304,6 +319,7 @@
     name: datasource/elastic
     state: absent
 
-- ansible.builtin.assert:
+- name: Check delete elasticsearch datasource (idempotency)
+  ansible.builtin.assert:
     that:
       - not result.changed

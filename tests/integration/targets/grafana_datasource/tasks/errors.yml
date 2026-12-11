@@ -5,10 +5,12 @@
     name: datasource-postgres
   ignore_errors: true
 
-- ansible.builtin.debug:
+- name: Show create datasource without `ds_type` and `ds_url` (expect failure) result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check create datasource without `ds_type` and `ds_url` (expect failure)
+  ansible.builtin.assert:
     that:
       - not result.changed
       - result.failed

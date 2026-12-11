@@ -9,10 +9,12 @@
     zabbix_user: grafana
     zabbix_password: "******"
 
-- ansible.builtin.debug:
+- name: Show create zabbix datasource result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check create zabbix datasource
+  ansible.builtin.assert:
     that:
       - result.changed
       - not result.datasource.isDefault
@@ -36,10 +38,12 @@
     zabbix_user: grafana
     zabbix_password: "******"
 
-- ansible.builtin.debug:
+- name: Show create zabbix datasource (idempotency) result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check create zabbix datasource (idempotency)
+  ansible.builtin.assert:
     that:
       - not result.changed
       - not result.datasource.isDefault
@@ -62,10 +66,12 @@
     zabbix_user: grafana
     zabbix_password: "******"
 
-- ansible.builtin.debug:
+- name: Show update zabbix datasource result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check update zabbix datasource
+  ansible.builtin.assert:
     that:
       - result.changed
       - not result.datasource.isDefault
@@ -85,7 +91,8 @@
     name: datasource-zabbix
     state: absent
 
-- ansible.builtin.assert:
+- name: Check delete zabbix datasource
+  ansible.builtin.assert:
     that:
       - result.changed
 
@@ -95,6 +102,7 @@
     name: datasource-zabbix
     state: absent
 
-- ansible.builtin.assert:
+- name: Check delete zabbix datasource (idempotency)
+  ansible.builtin.assert:
     that:
       - not result.changed

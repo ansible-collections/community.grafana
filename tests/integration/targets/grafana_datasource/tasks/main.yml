@@ -1,16 +1,23 @@
 ---
-- name: Include datasource task files
-  ansible.builtin.include_tasks: "{{ item }}.yml"
-  loop:
-    - alertmanager
-    - errors
-    - elastic
-    - influx
-    - postgres
-    - cloudwatch
-    - thruk
-    - loki
-    - zabbix
-    - redis
-    - azure
-    - uid
+- name: Run tests for grafana_datasource
+  module_defaults:
+    community.grafana.grafana_datasource:
+      grafana_url: "{{ grafana_url }}"
+      grafana_user: "{{ grafana_username }}"
+      grafana_password: "{{ grafana_password }}"
+  block:
+    - name: Include datasource task files
+      ansible.builtin.include_tasks: "{{ item }}.yml"
+      loop:
+        - alertmanager
+        - errors
+        - elastic
+        - influx
+        - postgres
+        - cloudwatch
+        - thruk
+        - loki
+        - zabbix
+        - redis
+        - azure
+        - uid

@@ -11,10 +11,12 @@
     azure_secret: secret1
     azure_cloud: azuremonitor
 
-- ansible.builtin.debug:
+- name: Show create azure datasource result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check create azure datasource
+  ansible.builtin.assert:
     that:
       - result.changed
       - result.msg == 'Datasource datasource-azure created'
@@ -47,10 +49,12 @@
     azure_secret: secret1
     azure_cloud: azuremonitor
 
-- ansible.builtin.debug:
+- name: Show azure datasource creation idempotency result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Verify azure datasource creation idempotency
+  ansible.builtin.assert:
     that:
       - not result.changed
       - result.datasource.access == 'proxy'
@@ -83,10 +87,12 @@
     azure_cloud: azuremonitor
     state: absent
 
-- ansible.builtin.debug:
+- name: Show delete azure datasource result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check delete azure datasource
+  ansible.builtin.assert:
     that:
       - result.changed
       - result.msg == 'Datasource datasource-azure deleted.'
@@ -104,9 +110,11 @@
     azure_cloud: azuremonitor
     state: absent
 
-- ansible.builtin.debug:
+- name: Show delete azure datasource (idempotency) result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check delete azure datasource (idempotency)
+  ansible.builtin.assert:
     that:
       - not result.changed

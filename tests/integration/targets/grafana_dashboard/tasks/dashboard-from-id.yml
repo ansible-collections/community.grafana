@@ -9,7 +9,8 @@
     uid: "dfi"
   check_mode: true
   register: dfi_result1
-- ansible.builtin.assert:
+- name: Check create Dashboard from ID | check mode | dashboard does not exist
+  ansible.builtin.assert:
     that:
       - dfi_result1.failed == false
       - dfi_result1.changed == true
@@ -26,7 +27,8 @@
     uid: "dfi"
   check_mode: false
   register: dfi_result2
-- ansible.builtin.assert:
+- name: Check create Dashboard from ID | run mode | dashboard does not exist
+  ansible.builtin.assert:
     that:
       - dfi_result2.failed == false
       - dfi_result2.changed == true
@@ -44,7 +46,8 @@
     uid: "dfi"
   check_mode: true
   register: dfi_result3
-- ansible.builtin.assert:
+- name: Check create Dashboard from ID | check mode | dashboard exists
+  ansible.builtin.assert:
     that:
       - dfi_result3.failed == false
       - dfi_result3.changed == false
@@ -62,7 +65,8 @@
     uid: "dfi"
   check_mode: false
   register: dfi_result4
-- ansible.builtin.assert:
+- name: Check create Dashboard from ID | run mode | dashboard exists
+  ansible.builtin.assert:
     that:
       - dfi_result4.failed == false
       - dfi_result4.changed == false
@@ -70,7 +74,8 @@
       - dfi_result4.uid == 'dfi'
       - dfi_result4.msg == 'Dashboard Node Exporter Full unchanged.'
 
-- ansible.builtin.include_tasks:
+- name: Delete the dashboard
+  ansible.builtin.include_tasks:
     file: delete-dashboard.yml
   vars:
     uid_to_delete: '{{ dfi_result4.uid }}'

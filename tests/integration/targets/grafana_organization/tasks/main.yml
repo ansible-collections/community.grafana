@@ -1,52 +1,63 @@
 ---
-- name: Create a Grafana organization
-  community.grafana.grafana_organization:
-    name: orgtest
-    state: present
-  register: result
+- name: Run tests for grafana_organization
+  module_defaults:
+    community.grafana.grafana_organization:
+      grafana_url: "{{ grafana_url }}"
+      grafana_user: "{{ grafana_username }}"
+      grafana_password: "{{ grafana_password }}"
+  block:
+    - name: Create a Grafana organization - check mode
+      community.grafana.grafana_organization:
+        name: orgtest
+        state: present
+      check_mode: true
+      register: create_check
 
-- ansible.builtin.assert:
-    that:
-      - result.changed == true
-      - result.failed == false
-      - result.org.name == 'orgtest'
-  when: not ansible_check_mode
+    - name: Create a Grafana organization
+      community.grafana.grafana_organization:
+        name: orgtest
+        state: present
+      register: create
 
-- name: Check idempotency Grafana organization
-  community.grafana.grafana_organization:
-    name: orgtest
-    state: present
-  register: result
+    - name: Create a Grafana organization - idempotency
+      community.grafana.grafana_organization:
+        name: orgtest
+        state: present
+      register: create_idemp
 
-- ansible.builtin.assert:
-    that:
-      - result.changed == false
-      - result.failed == false
-      - result.org.name == 'orgtest'
-  when: not ansible_check_mode
+    - name: Check creates
+      ansible.builtin.assert:
+        that:
+          - create_check is ansible.builtin.skipped
+          - create is ansible.builtin.changed
+          - create_idemp is not ansible.builtin.changed
+          - create.org.name == 'orgtest'
+          - create_idemp.org.name == 'orgtest'
 
-- name: Delete a Grafana organization
-  community.grafana.grafana_organization:
-    name: orgtest
-    state: absent
-  register: result
+    - name: Delete a Grafana organization - check mode
+      community.grafana.grafana_organization:
+        name: orgtest
+        state: absent
+      check_mode: true
+      register: delete_check
 
-- ansible.builtin.assert:
-    that:
-      - result.changed == true
-      - result.failed == false
-      - result.msg |length > 0
-  when: not ansible_check_mode
+    - name: Delete a Grafana organization
+      community.grafana.grafana_organization:
+        name: orgtest
+        state: absent
+      register: delete
 
-- name: Check idempotency delete a Grafana organization
-  community.grafana.grafana_organization:
-    name: orgtest
-    state: absent
-  register: result
+    - name: Delete a Grafana organization - idempotency
+      community.grafana.grafana_organization:
+        name: orgtest
+        state: absent
+      register: delete_idemp
 
-- ansible.builtin.assert:
-    that:
-      - result.changed == false
-      - result.failed == false
-      - result.msg == 'No org found, nothing to do'
-  when: not ansible_check_mode
+    - name: Check deletes
+      ansible.builtin.assert:
+        that:
+          - delete_check is ansible.builtin.skipped
+          - delete is ansible.builtin.changed
+          - delete_idemp is not ansible.builtin.changed
+          - delete.msg | length > 0
+          - delete_idemp.msg == 'No org found, nothing to do'

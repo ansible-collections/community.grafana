@@ -8,7 +8,8 @@
   check_mode: true
   register: dfff_result1
   ignore_errors: true
-- ansible.builtin.assert:
+- name: Check create Dashboard Folder Destination | check mode | folder does not exist
+  ansible.builtin.assert:
     that:
       - dfff_result1.failed == true
       - dfff_result1.changed == false
@@ -23,7 +24,8 @@
   check_mode: false
   register: dfff_result2
   ignore_errors: true
-- ansible.builtin.assert:
+- name: Check create Dashboard Folder Destination | run mode | folder does not exist
+  ansible.builtin.assert:
     that:
       - dfff_result2.failed == true
       - dfff_result2.changed == false
@@ -45,7 +47,8 @@
     folder: "{{ dfff_result_folder1.folder.uid }}"
   check_mode: false
   register: dfff_result3
-- ansible.builtin.assert:
+- name: Check create Dashboard Folder Destination | run mode | create in parent folder | dashboard does not exist
+  ansible.builtin.assert:
     that:
       - dfff_result3.failed == false
       - dfff_result3.changed == true
@@ -59,13 +62,15 @@
     folder: "{{ dfff_result_folder1.folder.uid }}"
   check_mode: false
   register: dfff_result4
-- ansible.builtin.assert:
+- name: Check create Dashboard Folder Destination | run mode | create in parent folder | dashboard exists
+  ansible.builtin.assert:
     that:
       - dfff_result4.failed == false
       - dfff_result4.changed == false
       - dfff_result4.msg == 'Dashboard test unchanged.'
 
-- ansible.builtin.include_tasks:
+- name: Delete the dashboard in the parent folder
+  ansible.builtin.include_tasks:
     file: delete-dashboard.yml
   vars:
     uid_to_delete: '{{ dfff_result3.uid }}'
@@ -100,7 +105,8 @@
         parent_folder: "{{ dfff_result_folder1.folder.uid }}"
       check_mode: false
       register: dfff_result5
-    - ansible.builtin.assert:
+    - name: Check create Dashboard Folder Destination | run mode | create in subfolder | dashboard does not exist
+      ansible.builtin.assert:
         that:
           - dfff_result5.failed == false
           - dfff_result5.changed == true
@@ -115,13 +121,15 @@
         parent_folder: "{{ dfff_result_folder1.folder.uid }}"
       check_mode: false
       register: dfff_result6
-    - ansible.builtin.assert:
+    - name: Check create Dashboard Folder Destination | run mode | create in subfolder | dashboard exists
+      ansible.builtin.assert:
         that:
           - dfff_result6.failed == false
           - dfff_result6.changed == false
           - dfff_result6.msg == 'Dashboard test unchanged.'
 
-    - ansible.builtin.include_tasks:
+    - name: Delete the dashboard in the subfolder
+      ansible.builtin.include_tasks:
         file: delete-dashboard.yml
       vars:
         uid_to_delete: '{{ dfff_result4.uid }}'

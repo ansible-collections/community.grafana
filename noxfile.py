@@ -9,7 +9,9 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 import tomllib
+import urllib.request
 from pathlib import Path
 
 import nox
@@ -25,11 +27,24 @@ except ImportError:
 
 antsibull_nox.load_antsibull_nox_toml()
 
+REPO_ROOT = Path(__file__).parent.resolve()
+
+
+# Default versions for the custom sessions below. Each session can override
+# them with environment variables (see the comment above each session).
+# The default ansible-core is the newest one the unit test sessions cover
+# (max_version in antsibull-nox.toml).
+with open(REPO_ROOT / "antsibull-nox.toml", "rb") as f:
+    DEFAULT_ANSIBLE_CORE_VERSION = tomllib.load(f)["sessions"]["ansible_test_units"][
+        "max_version"
+    ]
+DEFAULT_PYTHON_VERSION = "3.13"
+DEFAULT_GRAFANA_VERSION = "12.0.2"
+
 
 # antsibull-nox runs ansible-test in a temporary copy of the collection that is
 # deleted when nox exits, so copy the coverage XML reports back into the
 # repository before that happens. The callback runs inside the temporary copy.
-REPO_ROOT = Path(__file__).parent.resolve()
 COVERAGE_REPORTS_DIR = REPO_ROOT / "coverage-reports"
 COVERAGE_SESSION = "ansible-test-units-coverage"
 
@@ -61,17 +76,14 @@ def _report_and_copy_coverage() -> None:
 
 # The ansible-core and Python versions for the coverage session can be overridden
 # with the UNITS_COVERAGE_ANSIBLE and UNITS_COVERAGE_PYTHON environment variables.
-# Unset or empty values fall back to the newest ansible-core the unit test
-# sessions cover (max_version in antsibull-nox.toml) and Python 3.13.
-with open(REPO_ROOT / "antsibull-nox.toml", "rb") as f:
-    _UNITS_MAX_VERSION = tomllib.load(f)["sessions"]["ansible_test_units"][
-        "max_version"
-    ]
-
+# Unset or empty values fall back to DEFAULT_ANSIBLE_CORE_VERSION and
+# DEFAULT_PYTHON_VERSION.
 COVERAGE_ANSIBLE_CORE_VERSION = (
-    os.environ.get("UNITS_COVERAGE_ANSIBLE") or _UNITS_MAX_VERSION
+    os.environ.get("UNITS_COVERAGE_ANSIBLE") or DEFAULT_ANSIBLE_CORE_VERSION
 )
-COVERAGE_PYTHON_VERSION = os.environ.get("UNITS_COVERAGE_PYTHON") or "3.13"
+COVERAGE_PYTHON_VERSION = (
+    os.environ.get("UNITS_COVERAGE_PYTHON") or DEFAULT_PYTHON_VERSION
+)
 
 antsibull_nox.add_ansible_test_session(
     name=COVERAGE_SESSION,
@@ -89,6 +101,94 @@ antsibull_nox.add_ansible_test_session(
     ansible_core_version=COVERAGE_ANSIBLE_CORE_VERSION,
     handle_coverage="always",
     callback_after=_report_and_copy_coverage,
+)
+
+
+# Integration tests need a running Grafana, reachable as http://grafana:3000/ on
+# the container network GRAFANA_NETWORK. Before each run the session removes any
+# existing Grafana container and starts a new one, so every run begins with an
+# empty Grafana. The container is left running afterwards for inspection.
+# GRAFANA_VERSION picks the Grafana image tag (default DEFAULT_GRAFANA_VERSION).
+# CI does not use this session: it runs Grafana as a GitHub Actions service
+# instead.
+# Arguments after `--` are passed to ansible-test, for example target names.
+# The ansible-core version can be overridden with INTEGRATION_ANSIBLE and falls
+# back to DEFAULT_ANSIBLE_CORE_VERSION. Tests run on DEFAULT_PYTHON_VERSION.
+GRAFANA_VERSION = os.environ.get("GRAFANA_VERSION") or DEFAULT_GRAFANA_VERSION
+GRAFANA_CONTAINER = os.environ.get("GRAFANA_CONTAINER") or "community-grafana-test"
+GRAFANA_NETWORK = os.environ.get("GRAFANA_NETWORK") or "community-grafana-test"
+INTEGRATION_ANSIBLE_CORE_VERSION = (
+    os.environ.get("INTEGRATION_ANSIBLE") or DEFAULT_ANSIBLE_CORE_VERSION
+)
+
+
+def _start_fresh_grafana() -> None:
+    engine = shutil.which("docker") or shutil.which("podman")
+    if engine is None:
+        raise RuntimeError("Neither docker nor podman was found.")
+
+    def run(*args: str, check: bool = True) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            [engine, *args],
+            check=check,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+
+    image = f"docker.io/grafana/grafana:{GRAFANA_VERSION}"
+    print(f"Starting a fresh {image} as {GRAFANA_CONTAINER}")
+    run("rm", "-f", GRAFANA_CONTAINER, check=False)
+    if run("network", "inspect", GRAFANA_NETWORK, check=False).returncode != 0:
+        run("network", "create", GRAFANA_NETWORK)
+    # Pull with output shown, so a slow first download is visible.
+    subprocess.run([engine, "pull", image], check=True)
+    run(
+        "run",
+        "-d",
+        "--name",
+        GRAFANA_CONTAINER,
+        "--network",
+        GRAFANA_NETWORK,
+        "--network-alias",
+        "grafana",
+        "-p",
+        "3000:3000",
+        image,
+    )
+
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
+        try:
+            with urllib.request.urlopen(
+                "http://localhost:3000/api/health", timeout=2
+            ) as response:
+                if response.status == 200:
+                    print("Grafana is up.")
+                    return
+        except OSError:
+            pass
+        time.sleep(1)
+    raise RuntimeError("Grafana did not answer within 60 seconds.")
+
+
+antsibull_nox.add_ansible_test_session(
+    name="ansible-test-integration",
+    description="Run integration tests against a fresh Grafana container",
+    ansible_test_params=[
+        "integration",
+        "--color",
+        "-v",
+        "--docker",
+        "default",
+        "--docker-network",
+        GRAFANA_NETWORK,
+        "--python",
+        DEFAULT_PYTHON_VERSION,
+    ],
+    default=False,
+    ansible_core_version=INTEGRATION_ANSIBLE_CORE_VERSION,
+    handle_coverage="never",
+    callback_before=_start_fresh_grafana,
 )
 
 

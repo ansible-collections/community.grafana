@@ -8,10 +8,12 @@
     opsgenie_url: https://example.org
     opsgenie_api_key: xxx
 
-- ansible.builtin.debug:
+- name: Show create opsgenie contact point result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check create opsgenie contact point
+  ansible.builtin.assert:
     that:
       - result.changed
       - result.state == "present"
@@ -28,10 +30,12 @@
     opsgenie_url: https://example.org
     opsgenie_api_key: xxx
 
-- ansible.builtin.debug:
+- name: Show create opsgenie contact point (idempotency) result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check create opsgenie contact point (idempotency)
+  ansible.builtin.assert:
     that:
       - not result.changed
       - result.state == "present"
@@ -48,10 +52,12 @@
     opsgenie_url: https://example-update.org
     opsgenie_api_key: xxx-update
 
-- ansible.builtin.debug:
+- name: Show update opsgenie contact point result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check update opsgenie contact point
+  ansible.builtin.assert:
     that:
       - result.changed
       - result.state == "present"
@@ -66,10 +72,12 @@
     uid: opsgenie
     state: absent
 
-- ansible.builtin.debug:
+- name: Show delete opsgenie contact point result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check delete opsgenie contact point
+  ansible.builtin.assert:
     that:
       - result.changed
       - result.state == "absent"
@@ -81,10 +89,12 @@
     uid: opsgenie
     state: absent
 
-- ansible.builtin.debug:
+- name: Show delete opsgenie contact point (idempotency) result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check delete opsgenie contact point (idempotency)
+  ansible.builtin.assert:
     that:
       - not result.changed
       - result.state == "absent"

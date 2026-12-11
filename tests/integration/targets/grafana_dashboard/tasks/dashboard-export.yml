@@ -8,7 +8,8 @@
   check_mode: true
   ignore_errors: true
   register: de_result1
-- ansible.builtin.assert:
+- name: Check export Dashboard | check mode | uid does not exist
+  ansible.builtin.assert:
     that:
       - de_result1.failed == false
       - de_result1.changed == false
@@ -26,7 +27,8 @@
   check_mode: false
   ignore_errors: true
   register: de_result2
-- ansible.builtin.assert:
+- name: Check export Dashboard | run mode | uid does not exist
+  ansible.builtin.assert:
     that:
       - de_result2.failed == false
       - de_result2.changed == false
@@ -43,7 +45,8 @@
     uid: "{{ uid_to_export }}"
   check_mode: true
   register: de_result3
-- ansible.builtin.assert:
+- name: Check export Dashboard | check mode | uid exists
+  ansible.builtin.assert:
     that:
       - de_result3.failed == false
       - de_result3.changed == true
@@ -60,7 +63,8 @@
     uid: "{{ uid_to_export }}"
   check_mode: false
   register: de_result4
-- ansible.builtin.assert:
+- name: Check export Dashboard | run mode | uid exists
+  ansible.builtin.assert:
     that:
       - de_result4.failed == false
       - de_result4.changed == true

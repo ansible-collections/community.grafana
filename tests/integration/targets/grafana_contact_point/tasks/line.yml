@@ -7,10 +7,12 @@
     type: line
     line_token: xxx
 
-- ansible.builtin.debug:
+- name: Show create line contact point result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check create line contact point
+  ansible.builtin.assert:
     that:
       - result.changed
       - result.state == "present"
@@ -26,10 +28,12 @@
     type: line
     line_token: xxx
 
-- ansible.builtin.debug:
+- name: Show create line contact point (idempotency) result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check create line contact point (idempotency)
+  ansible.builtin.assert:
     that:
       - not result.changed
       - result.state == "present"
@@ -45,10 +49,12 @@
     type: line
     line_token: xxx-update
 
-- ansible.builtin.debug:
+- name: Show update line contact point result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check update line contact point
+  ansible.builtin.assert:
     that:
       - result.changed
       - result.state == "present"
@@ -63,10 +69,12 @@
     uid: line
     state: absent
 
-- ansible.builtin.debug:
+- name: Show delete line contact point result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check delete line contact point
+  ansible.builtin.assert:
     that:
       - result.changed
       - result.state == "absent"
@@ -78,10 +86,12 @@
     uid: line
     state: absent
 
-- ansible.builtin.debug:
+- name: Show delete line contact point (idempotency) result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check delete line contact point (idempotency)
+  ansible.builtin.assert:
     that:
       - not result.changed
       - result.state == "absent"

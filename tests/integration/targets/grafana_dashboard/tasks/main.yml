@@ -1,20 +1,28 @@
 ---
-- name: Create dashboard from url
-  ansible.builtin.include_tasks:
-    file: dashboard-from-url.yml
+- name: Run tests for grafana_dashboard
+  module_defaults:
+    community.grafana.grafana_dashboard: &grafana_module_defaults
+      grafana_url: "{{ grafana_url }}"
+      grafana_user: "{{ grafana_username }}"
+      grafana_password: "{{ grafana_password }}"
+    community.grafana.grafana_folder: *grafana_module_defaults
+  block:
+    - name: Create dashboard from url
+      ansible.builtin.include_tasks:
+        file: dashboard-from-url.yml
 
-- name: Create dashboard from id
-  ansible.builtin.include_tasks:
-    file: dashboard-from-id.yml
+    - name: Create dashboard from id
+      ansible.builtin.include_tasks:
+        file: dashboard-from-id.yml
 
-- name: Create dashboard from file and export
-  ansible.builtin.include_tasks:
-    file: dashboard-from-file-export.yml
+    - name: Create dashboard from file and export
+      ansible.builtin.include_tasks:
+        file: dashboard-from-file-export.yml
 
-- name: Create dashboard from file by org_name
-  ansible.builtin.include_tasks:
-    file: dashboard-by-org-name.yml
+    - name: Create dashboard from file by org_name
+      ansible.builtin.include_tasks:
+        file: dashboard-by-org-name.yml
 
-- name: Create dashboard from file in non existing folder
-  ansible.builtin.include_tasks:
-    file: dashboard-folder-destination.yml
+    - name: Create dashboard from file in non existing folder
+      ansible.builtin.include_tasks:
+        file: dashboard-folder-destination.yml

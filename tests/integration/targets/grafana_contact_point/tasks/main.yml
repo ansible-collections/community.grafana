@@ -1,28 +1,34 @@
 ---
+- name: Run tests for grafana_contact_point
+  module_defaults:
+    community.grafana.grafana_contact_point:
+      grafana_url: "{{ grafana_url }}"
+      grafana_user: "{{ grafana_username }}"
+      grafana_password: "{{ grafana_password }}"
+  block:
+    - name: Check for support of API endpoint
+      register: result
+      ignore_errors: true
+      community.grafana.grafana_contact_point:
+        uid: apitest
+        state: absent
 
-- name: Check for support of API endpoint
-  register: result
-  ignore_errors: true
-  community.grafana.grafana_contact_point:
-    uid: apitest
-    state: absent
-
-- name: Include contact point task files
-  ansible.builtin.include_tasks: "{{ item }}.yml"
-  when: "result.msg | default('') != 'Unable to get contact point: API endpoint not found - please check your Grafana version'"
-  loop:
-    - alertmanager
-    - dingding
-    - discord
-    - email
-    - googlechat
-    - kafka
-    - opsgenie
-    - pagerduty
-    - pushover
-    - sensugo
-    - slack
-    - teams
-    - telegram
-    - victorops
-    - webhook
+    - name: Include contact point task files
+      ansible.builtin.include_tasks: "{{ item }}.yml"
+      when: "result.msg | default('') != 'Unable to get contact point: API endpoint not found - please check your Grafana version'"
+      loop:
+        - alertmanager
+        - dingding
+        - discord
+        - email
+        - googlechat
+        - kafka
+        - opsgenie
+        - pagerduty
+        - pushover
+        - sensugo
+        - slack
+        - teams
+        - telegram
+        - victorops
+        - webhook

@@ -8,10 +8,12 @@
     telegram_token: xxx
     telegram_chat_id: yyy
 
-- ansible.builtin.debug:
+- name: Show create telegram contact point result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check create telegram contact point
+  ansible.builtin.assert:
     that:
       - result.changed
       - result.state == "present"
@@ -28,10 +30,12 @@
     telegram_token: xxx
     telegram_chat_id: yyy
 
-- ansible.builtin.debug:
+- name: Show create telegram contact point result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check create telegram contact point
+  ansible.builtin.assert:
     that:
       - not result.changed
       - result.state == "present"
@@ -48,10 +52,12 @@
     telegram_token: xxx-update
     telegram_chat_id: yyy-update
 
-- ansible.builtin.debug:
+- name: Show update telegram contact point result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check update telegram contact point
+  ansible.builtin.assert:
     that:
       - result.changed
       - result.state == "present"
@@ -66,10 +72,12 @@
     uid: telegram
     state: absent
 
-- ansible.builtin.debug:
+- name: Show delete telegram contact point result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check delete telegram contact point
+  ansible.builtin.assert:
     that:
       - result.changed
       - result.state == "absent"
@@ -81,10 +89,12 @@
     uid: telegram
     state: absent
 
-- ansible.builtin.debug:
+- name: Show delete telegram contact point (idempotency) result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check delete telegram contact point (idempotency)
+  ansible.builtin.assert:
     that:
       - not result.changed
       - result.state == "absent"

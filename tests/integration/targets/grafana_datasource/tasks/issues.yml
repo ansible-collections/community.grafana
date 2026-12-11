@@ -16,7 +16,8 @@
     max_concurrent_shard_requests: 42
     tls_ca_cert: /etc/ssl/certs/ca.pem
 
-- ansible.builtin.assert:
+- name: Check test datasource name with slash
+  ansible.builtin.assert:
     that:
       - result.changed
       - result.datasource.basicAuth

@@ -8,10 +8,12 @@
     alertmanager_implementation: prometheus
     alertmanager_handle_grafana_alerts: false
 
-- debug:
+- name: Show create alertmanager datasource result
+  debug:
     var: result
 
-- assert:
+- name: Check create alertmanager datasource
+  assert:
     that:
     - result.changed
     - "result.msg == 'Datasource datasource-alertmanager created'"
@@ -26,10 +28,12 @@
     alertmanager_implementation: prometheus
     alertmanager_handle_grafana_alerts: false
 
-- debug:
+- name: Show alertmanager datasource creation idempotency result
+  debug:
     var: result
 
-- assert:
+- name: Verify alertmanager datasource creation idempotency
+  assert:
     that:
     - not result.changed
     - result.datasource.basicAuth == false
@@ -50,10 +54,12 @@
     name: datasource-alertmanager
     state: absent
 
-- debug:
+- name: Show delete alertmanager datasource result
+  debug:
     var: result
 
-- assert:
+- name: Check delete alertmanager datasource
+  assert:
     that:
     - result.changed
     - "result.msg == 'Datasource datasource-alertmanager deleted.'"
@@ -64,9 +70,11 @@
     name: datasource-alertmanager
     state: absent
 
-- debug:
+- name: Show delete alertmanager datasource result
+  debug:
     var: result
 
-- assert:
+- name: Check delete alertmanager datasource
+  assert:
     that:
     - not result.changed

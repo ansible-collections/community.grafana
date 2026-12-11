@@ -9,10 +9,12 @@
     tls_skip_verify: true
     validate_certs: false
 
-- ansible.builtin.debug:
+- name: Show create thruk datasource result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check create thruk datasource
+  ansible.builtin.assert:
     that:
       - result.changed
       - result.msg == 'Datasource datasource-thruk created'
@@ -27,7 +29,8 @@
     tls_skip_verify: true
     validate_certs: false
 
-- ansible.builtin.assert:
+- name: Verify thruk datasource creation idempotency
+  ansible.builtin.assert:
     that:
       - not result.changed
       - result.datasource.basicAuth == false
@@ -49,10 +52,12 @@
     name: datasource-thruk
     state: absent
 
-- ansible.builtin.debug:
+- name: Show delete thruk datasource result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check delete thruk datasource
+  ansible.builtin.assert:
     that:
       - result.changed
 
@@ -62,6 +67,7 @@
     name: datasource-thruk
     state: absent
 
-- ansible.builtin.assert:
+- name: Check delete thruk datasource (idempotency)
+  ansible.builtin.assert:
     that:
       - not result.changed

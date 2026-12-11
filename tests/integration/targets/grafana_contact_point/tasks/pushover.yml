@@ -8,10 +8,12 @@
     pushover_api_token: xxx
     pushover_user_key: yyy
 
-- ansible.builtin.debug:
+- name: Show create pushover contact point result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check create pushover contact point
+  ansible.builtin.assert:
     that:
       - result.changed
       - result.state == "present"
@@ -28,10 +30,12 @@
     pushover_api_token: xxx
     pushover_user_key: yyy
 
-- ansible.builtin.debug:
+- name: Show create pushover contact point (idempotency) result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check create pushover contact point (idempotency)
+  ansible.builtin.assert:
     that:
       - not result.changed
       - result.state == "present"
@@ -48,10 +52,12 @@
     pushover_api_token: xxx-update
     pushover_user_key: yyy-update
 
-- ansible.builtin.debug:
+- name: Show update pushover contact point result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check update pushover contact point
+  ansible.builtin.assert:
     that:
       - result.changed
       - result.state == "present"
@@ -66,10 +72,12 @@
     uid: pushover
     state: absent
 
-- ansible.builtin.debug:
+- name: Show delete pushover contact point result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check delete pushover contact point
+  ansible.builtin.assert:
     that:
       - result.changed
       - result.state == "absent"
@@ -81,10 +89,12 @@
     uid: pushover
     state: absent
 
-- ansible.builtin.debug:
+- name: Show delete pushover contact point (idempotency) result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check delete pushover contact point (idempotency)
+  ansible.builtin.assert:
     that:
       - not result.changed
       - result.state == "absent"
