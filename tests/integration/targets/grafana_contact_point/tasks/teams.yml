@@ -7,10 +7,12 @@
     type: teams
     teams_url: https://example.org
 
-- ansible.builtin.debug:
+- name: Show create teams contact point result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check create teams contact point
+  ansible.builtin.assert:
     that:
       - result.changed
       - result.state == "present"
@@ -26,10 +28,12 @@
     type: teams
     teams_url: https://example.org
 
-- ansible.builtin.debug:
+- name: Show create teams contact point (idempotency) result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check create teams contact point (idempotency)
+  ansible.builtin.assert:
     that:
       - not result.changed
       - result.state == "present"
@@ -45,10 +49,12 @@
     type: teams
     teams_url: https://example-update.org
 
-- ansible.builtin.debug:
+- name: Show update teams contact point result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check update teams contact point
+  ansible.builtin.assert:
     that:
       - result.changed
       - result.state == "present"
@@ -63,10 +69,12 @@
     uid: teams
     state: absent
 
-- ansible.builtin.debug:
+- name: Show delete teams contact point result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check delete teams contact point
+  ansible.builtin.assert:
     that:
       - result.changed
       - result.state == "absent"
@@ -78,10 +86,12 @@
     uid: teams
     state: absent
 
-- ansible.builtin.debug:
+- name: Show delete teams contact point (idempotency) result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check delete teams contact point (idempotency)
+  ansible.builtin.assert:
     that:
       - not result.changed
       - result.state == "absent"

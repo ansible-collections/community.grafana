@@ -1,11 +1,20 @@
 ---
-- name: Loop over task files
-  ansible.builtin.include_tasks: "{{ team_include.file }}.yml"
-  loop:
-    - file: team_empty
-    - file: create_user
-    - file: create_org
-    - {file: team_org, org_id: true}
-    - {file: team_org, org_name: true}
-  loop_control:
-    loop_var: team_include
+- name: Run tests for grafana_team
+  module_defaults:
+    community.grafana.grafana_team: &grafana_module_defaults
+      grafana_url: "{{ grafana_url }}"
+      grafana_user: "{{ grafana_username }}"
+      grafana_password: "{{ grafana_password }}"
+    community.grafana.grafana_user: *grafana_module_defaults
+    community.grafana.grafana_organization: *grafana_module_defaults
+  block:
+    - name: Loop over task files
+      ansible.builtin.include_tasks: "{{ team_include.file }}.yml"
+      loop:
+        - file: team_empty
+        - file: create_user
+        - file: create_org
+        - {file: team_org, org_id: true}
+        - {file: team_org, org_name: true}
+      loop_control:
+        loop_var: team_include

@@ -12,10 +12,12 @@
     validate_certs: false
     is_default: false
 
-- ansible.builtin.debug:
+- name: Show create datasource with uid result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check create datasource with uid
+  ansible.builtin.assert:
     that:
       - result.changed
       - result.msg == 'Datasource datasource-with-uid created'
@@ -32,10 +34,12 @@
     validate_certs: false
     is_default: false
 
-- ansible.builtin.debug:
+- name: Show create datasource without uid result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check create datasource without uid
+  ansible.builtin.assert:
     that:
       - result.changed
       - result.msg == 'Datasource datasource-without-uid created'
@@ -53,10 +57,12 @@
     validate_certs: false
     is_default: false
 
-- ansible.builtin.debug:
+- name: Show datasource creation idempotency with uid result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Verify datasource creation idempotency with uid
+  ansible.builtin.assert:
     that:
       - not result.changed
       - result.datasource.access == 'proxy'
@@ -83,10 +89,12 @@
     validate_certs: false
     is_default: false
 
-- ansible.builtin.debug:
+- name: Show datasource creation idempotency without uid result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Verify datasource creation idempotency without uid
+  ansible.builtin.assert:
     that:
       - not result.changed
       - result.datasource.access == 'proxy'
@@ -114,10 +122,12 @@
     validate_certs: false
     is_default: false
 
-- ansible.builtin.debug:
+- name: Show set uid for datasource with random uid result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check set uid for datasource with random uid
+  ansible.builtin.assert:
     that:
       - result.changed
       - result.datasource.access == 'proxy'
@@ -145,10 +155,12 @@
     validate_certs: false
     is_default: false
 
-- ansible.builtin.debug:
+- name: Show change uid for datasource result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check change uid for datasource
+  ansible.builtin.assert:
     that:
       - result.changed
       - result.datasource.access == 'proxy'
@@ -177,10 +189,12 @@
     is_default: false
     state: absent
 
-- ansible.builtin.debug:
+- name: Show delete datasource-with-uid result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check delete datasource-with-uid
+  ansible.builtin.assert:
     that:
       - result.changed
 
@@ -197,10 +211,12 @@
     is_default: false
     state: absent
 
-- ansible.builtin.debug:
+- name: Show delete datasource-without-uid result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check delete datasource-without-uid
+  ansible.builtin.assert:
     that:
       - result.changed
 
@@ -219,9 +235,11 @@
 
     state: absent
 
-- ansible.builtin.debug:
+- name: Show delete datasource-with-uid (idempotency) result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check delete datasource-with-uid (idempotency)
+  ansible.builtin.assert:
     that:
       - not result.changed

@@ -7,10 +7,12 @@
     ds_type: tempo
     ds_url: tempo.company.com:3100
 
-- ansible.builtin.debug:
+- name: Show create tempo datasource result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check create tempo datasource
+  ansible.builtin.assert:
     that:
       - result.changed
       - result.msg == 'Datasource datasource-tempo created'
@@ -23,10 +25,12 @@
     ds_type: tempo
     ds_url: tempo.company.com:3100
 
-- ansible.builtin.debug:
+- name: Show tempo datasource creation idempotency result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Verify tempo datasource creation idempotency
+  ansible.builtin.assert:
     that:
       - not result.changed
       - result.datasource.basicAuth == false
@@ -46,10 +50,12 @@
     name: datasource-tempo
     state: absent
 
-- ansible.builtin.debug:
+- name: Show delete tempo datasource result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check delete tempo datasource
+  ansible.builtin.assert:
     that:
       - result.changed
 
@@ -59,9 +65,11 @@
     name: datasource-tempo
     state: absent
 
-- ansible.builtin.debug:
+- name: Show delete tempo datasource result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check delete tempo datasource
+  ansible.builtin.assert:
     that:
       - not result.changed

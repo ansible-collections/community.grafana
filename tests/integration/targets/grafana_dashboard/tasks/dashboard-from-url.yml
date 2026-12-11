@@ -7,7 +7,8 @@
     overwrite: true
   check_mode: true
   register: dfu_result1
-- ansible.builtin.assert:
+- name: Check create Dashboard from URL | check mode | dashboard does not exist
+  ansible.builtin.assert:
     that:
       - dfu_result1.failed == false
       - dfu_result1.changed == true
@@ -22,7 +23,8 @@
     overwrite: true
   check_mode: false
   register: dfu_result2
-- ansible.builtin.assert:
+- name: Check create Dashboard from URL | run mode | dashboard does not exist
+  ansible.builtin.assert:
     that:
       - dfu_result2.failed == false
       - dfu_result2.changed == true
@@ -38,7 +40,8 @@
     overwrite: true
   check_mode: true
   register: dfu_result3
-- ansible.builtin.assert:
+- name: Check create Dashboard from URL | check mode | dashboard exists
+  ansible.builtin.assert:
     that:
       - dfu_result3.failed == false
       - dfu_result3.changed == false
@@ -54,7 +57,8 @@
     overwrite: true
   check_mode: false
   register: dfu_result4
-- ansible.builtin.assert:
+- name: Check create Dashboard from URL | run mode | dashboard exists
+  ansible.builtin.assert:
     that:
       - dfu_result4.failed == false
       - dfu_result4.changed == false
@@ -62,7 +66,8 @@
       - dfu_result4.uid is string
       - dfu_result4.msg == 'Dashboard Zabbix Host Status unchanged.'
 
-- ansible.builtin.include_tasks:
+- name: Delete the dashboard
+  ansible.builtin.include_tasks:
     file: delete-dashboard.yml
   vars:
     uid_to_delete: '{{ dfu_result4.uid }}'

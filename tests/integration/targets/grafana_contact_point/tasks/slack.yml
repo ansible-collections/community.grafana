@@ -9,10 +9,12 @@
     slack_token: testapitoken
     slack_recipient: foo
 
-- ansible.builtin.debug:
+- name: Show create slack contact point result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check create slack contact point
+  ansible.builtin.assert:
     that:
       - result.changed
       - result.state == "present"
@@ -30,10 +32,12 @@
     slack_token: testapitoken
     slack_recipient: foo
 
-- ansible.builtin.debug:
+- name: Show slack contact point (idempotency) result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Verify slack contact point (idempotency)
+  ansible.builtin.assert:
     that:
       - not result.changed
       - result.state == "present"
@@ -51,10 +55,12 @@
     slack_token: testapitoken-update
     slack_recipient: foo-update
 
-- ansible.builtin.debug:
+- name: Show update slack contact point result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check update slack contact point
+  ansible.builtin.assert:
     that:
       - result.changed
       - result.state == "present"
@@ -69,10 +75,12 @@
     state: absent
     uid: slack
 
-- ansible.builtin.debug:
+- name: Show delete slack contact point result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check delete slack contact point
+  ansible.builtin.assert:
     that:
       - result.changed
       - result.state == "absent"
@@ -84,10 +92,12 @@
     state: absent
     uid: slack
 
-- ansible.builtin.debug:
+- name: Show delete slack contact point (idempotency) result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check delete slack contact point (idempotency)
+  ansible.builtin.assert:
     that:
       - not result.changed
       - result.state == "absent"

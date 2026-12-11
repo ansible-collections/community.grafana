@@ -7,10 +7,12 @@
     type: pagerduty
     pagerduty_integration_key: xxx
 
-- ansible.builtin.debug:
+- name: Show create pagerduty contact point result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check create pagerduty contact point
+  ansible.builtin.assert:
     that:
       - result.changed
       - result.state == "present"
@@ -26,10 +28,12 @@
     type: pagerduty
     pagerduty_integration_key: xxx
 
-- ansible.builtin.debug:
+- name: Show create pagerduty contact point (idempotency) result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check create pagerduty contact point (idempotency)
+  ansible.builtin.assert:
     that:
       - not result.changed
       - result.state == "present"
@@ -45,10 +49,12 @@
     type: pagerduty
     pagerduty_integration_key: xxx-update
 
-- ansible.builtin.debug:
+- name: Show update pagerduty contact point result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check update pagerduty contact point
+  ansible.builtin.assert:
     that:
       - result.changed
       - result.state == "present"
@@ -63,10 +69,12 @@
     uid: pagerduty
     state: absent
 
-- ansible.builtin.debug:
+- name: Show delete pagerduty contact point result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check delete pagerduty contact point
+  ansible.builtin.assert:
     that:
       - result.changed
       - result.state == "absent"
@@ -78,10 +86,12 @@
     uid: pagerduty
     state: absent
 
-- ansible.builtin.debug:
+- name: Show delete pagerduty contact point (idempotency) result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check delete pagerduty contact point (idempotency)
+  ansible.builtin.assert:
     that:
       - not result.changed
       - result.state == "absent"

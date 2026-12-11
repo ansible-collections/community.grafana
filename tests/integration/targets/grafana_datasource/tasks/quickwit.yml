@@ -13,10 +13,12 @@
       logMessageField: body
       logLevelField: severity_text
 
-- ansible.builtin.debug:
+- name: Show create Quickwit datasource result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check create Quickwit datasource
+  ansible.builtin.assert:
     that:
       - result.changed
       - result.datasource.access == 'proxy'
@@ -47,10 +49,12 @@
       logMessageField: body
       logLevelField: severity_text
 
-- ansible.builtin.debug:
+- name: Show quickwit datasource creation (idempotency) result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Verify Quickwit datasource creation (idempotency)
+  ansible.builtin.assert:
     that:
       - not result.changed
       - result.datasource.access == 'proxy'
@@ -81,10 +85,12 @@
       logMessageField: body
       logLevelField: severity_text
 
-- ansible.builtin.debug:
+- name: Show update Quickwit datasource result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check update Quickwit datasource
+  ansible.builtin.assert:
     that:
       - result.changed
       - result.datasource.access == 'proxy'
@@ -107,7 +113,8 @@
     name: Quickwit
     state: absent
 
-- ansible.builtin.assert:
+- name: Check delete Quickwit datasource
+  ansible.builtin.assert:
     that:
       - result.changed
 
@@ -117,6 +124,7 @@
     name: Quickwit
     state: absent
 
-- ansible.builtin.assert:
+- name: Check delete Quickwit datasource (idempotency)
+  ansible.builtin.assert:
     that:
       - not result.changed

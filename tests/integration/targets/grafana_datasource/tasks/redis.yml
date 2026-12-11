@@ -8,10 +8,12 @@
     ds_url: https://redis.company.com:6379
     time_interval: 1m
 
-- ansible.builtin.debug:
+- name: Show create redis datasource result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check create redis datasource
+  ansible.builtin.assert:
     that:
       - result.changed
       - result.datasource.access == 'proxy'
@@ -31,10 +33,12 @@
     ds_url: https://redis.company.com:6379
     time_interval: 1m
 
-- ansible.builtin.debug:
+- name: Show redis-datasource datasource creation idempotency result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Verify redis-datasource datasource creation idempotency
+  ansible.builtin.assert:
     that:
       - not result.changed
       - result.datasource.access == 'proxy'
@@ -53,10 +57,12 @@
     ds_url: https://redisnew.company.com:6379
     time_interval: 1m
 
-- ansible.builtin.debug:
+- name: Show update redis-datasource datasource creation result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check update redis-datasource datasource creation
+  ansible.builtin.assert:
     that:
       - result.changed
       - result.datasource.access == 'proxy'
@@ -72,7 +78,8 @@
     name: datasource-redis
     state: absent
 
-- ansible.builtin.assert:
+- name: Check delete redis-datasource datasource
+  ansible.builtin.assert:
     that:
       - result.changed
 
@@ -82,6 +89,7 @@
     name: datasource-redis
     state: absent
 
-- ansible.builtin.assert:
+- name: Check delete redis-datasource datasource (idempotency)
+  ansible.builtin.assert:
     that:
       - not result.changed

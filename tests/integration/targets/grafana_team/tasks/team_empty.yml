@@ -7,21 +7,15 @@
     skip_version_check: true
   register: result
 
-- ansible.builtin.set_fact:
-    # From Grafana 9.0.0, the API user automatically becomes a member of the team
-    auto_member: "{{ result.team.memberCount == 1 }}"
-
-- ansible.builtin.set_fact:
-    expected_members: "{{ auto_member | ternary(['********@localhost'], []) }}"
-
-- ansible.builtin.assert:
+- name: Check create a Team
+  ansible.builtin.assert:
     that:
       - result.changed == true
       - result.team.name == 'grafana working group'
       - result.team.email == 'foo.bar@example.com'
-      - result.team.memberCount == (expected_members|length)
-      - result.team.members == expected_members
-  when: not ansible_check_mode
+      - result.team.memberCount == 1
+      # ansible-core > 2.23 - secret masking changed to REDACTED
+      - result.team.members[0] in ['$REDACTED$@localhost', '********@localhost']
 
 - name: Check idempotency on team creation
   community.grafana.grafana_team:
@@ -30,14 +24,15 @@
     state: present
   register: result
 
-- ansible.builtin.assert:
+- name: Verify idempotency on team creation
+  ansible.builtin.assert:
     that:
       - result.changed == false
       - result.team.name == 'grafana working group'
       - result.team.email == 'foo.bar@example.com'
-      - result.team.memberCount == (expected_members|length)
-      - result.team.members == expected_members
-  when: not ansible_check_mode
+      - result.team.memberCount == 1
+      # ansible-core > 2.23 - secret masking changed to REDACTED
+      - result.team.members[0] in ['$REDACTED$@localhost', '********@localhost']
 
 - name: Delete team
   ansible.builtin.import_tasks:

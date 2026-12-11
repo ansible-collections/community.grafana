@@ -8,11 +8,11 @@
     state: absent
   register: result
 
-- ansible.builtin.assert:
+- name: Verify a team can be deleted
+  ansible.builtin.assert:
     that:
       - result.changed == true
       - result.message == 'Team deleted'
-  when: not ansible_check_mode
 
 - name: Check idempotency on team deletion
   community.grafana.grafana_team:
@@ -23,8 +23,8 @@
     state: absent
   register: result
 
-- ansible.builtin.assert:
+- name: Verify idempotency on team deletion
+  ansible.builtin.assert:
     that:
       - result.changed == false
       - result.message == 'No team found'
-  when: not ansible_check_mode

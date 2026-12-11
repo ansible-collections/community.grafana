@@ -1,139 +1,195 @@
 ---
-- name: Create test user (default org 1)
-  community.grafana.grafana_user:
-    name: orgtest
-    email: orgtest@example.com
-    login: orgtest
-    password: userpassword
-    state: present
-  register: result
+- name: Run tests for grafana_organization_user
+  module_defaults:
+    community.grafana.grafana_organization_user: &grafana_module_defaults
+      grafana_url: "{{ grafana_url }}"
+      grafana_user: "{{ grafana_username }}"
+      grafana_password: "{{ grafana_password }}"
+    community.grafana.grafana_organization: *grafana_module_defaults
+    community.grafana.grafana_user: *grafana_module_defaults
+  block:
+    - name: Create test user (default org 1)
+      community.grafana.grafana_user:
+        name: orgtest
+        email: orgtest@example.com
+        login: orgtest
+        password: userpassword
+        state: present
 
-- name: Remove user from organization (default org 1)
-  community.grafana.grafana_organization_user:
-    login: orgtest
-    state: absent
-  register: result
-- ansible.builtin.assert:
-    that:
-      - result.failed == false
-      - result.changed == true
-  when: not ansible_check_mode
+    - name: Remove user from organization (default org 1) - check mode
+      community.grafana.grafana_organization_user:
+        login: orgtest
+        state: absent
+      check_mode: true
+      register: remove_check
 
-- name: Check idempotency on user removal from org
-  community.grafana.grafana_organization_user:
-    login: orgtest
-    state: absent
-  register: result
-- ansible.builtin.assert:
-    that:
-      - result.failed == false
-      - result.changed == false
-  when: not ansible_check_mode
+    - name: Remove user from organization (default org 1)
+      community.grafana.grafana_organization_user:
+        login: orgtest
+        state: absent
+      register: remove
 
-- name: Add user to organization
-  community.grafana.grafana_organization_user:
-    login: orgtest
-    role: viewer
-    state: present
-  register: result
-- ansible.builtin.assert:
-    that:
-      - result.failed == false
-      - result.changed == true
-      - result.user.orgId == 1
-      - result.user.role == 'Viewer'
-  when: not ansible_check_mode
+    - name: Remove user from organization (default org 1) - idempotency
+      community.grafana.grafana_organization_user:
+        login: orgtest
+        state: absent
+      register: remove_idemp
 
-- name: Update existing user role
-  community.grafana.grafana_organization_user:
-    login: orgtest
-    role: editor
-    state: present
-  register: result
-- ansible.builtin.assert:
-    that:
-      - result.failed == false
-      - result.changed == true
-      - result.user.orgId == 1
-      - result.user.role == 'Editor'
-  when: not ansible_check_mode
+    - name: Check removes
+      ansible.builtin.assert:
+        that:
+          - remove_check is ansible.builtin.skipped
+          - remove is ansible.builtin.changed
+          - remove_idemp is not ansible.builtin.changed
 
-- name: Check idempotency on user update
-  community.grafana.grafana_organization_user:
-    login: orgtest
-    role: editor
-    state: present
-  register: result
-- ansible.builtin.assert:
-    that:
-      - result.failed == false
-      - result.changed == false
-  when: not ansible_check_mode
+    - name: Add user to organization - check mode
+      community.grafana.grafana_organization_user:
+        login: orgtest
+        role: viewer
+        state: present
+      check_mode: true
+      register: add_check
 
-- name: Create a new organization
-  community.grafana.grafana_organization:
-    name: neworgtest
-    state: present
-  register: org
+    - name: Add user to organization
+      community.grafana.grafana_organization_user:
+        login: orgtest
+        role: viewer
+        state: present
+      register: add
 
-- name: Add user to the new organization by org_id
-  community.grafana.grafana_organization_user:
-    org_id: "{{ org.org.id }}"
-    login: orgtest
-    role: admin
-    state: present
-  register: result
-  when: not ansible_check_mode
+    - name: Check adds
+      ansible.builtin.assert:
+        that:
+          - add_check is ansible.builtin.skipped
+          - add is ansible.builtin.changed
+          - add.user.orgId == 1
+          - add.user.role == 'Viewer'
 
-- ansible.builtin.assert:
-    that:
-      - result.failed == false
-      - result.changed == true
-      - result.user.orgId == org.org.id
-      - result.user.role == 'Admin'
-  when: not ansible_check_mode
+    - name: Update existing user role - check mode
+      community.grafana.grafana_organization_user:
+        login: orgtest
+        role: editor
+        state: present
+      check_mode: true
+      register: update_check
 
-- name: Remove user from new organization by org_id
-  community.grafana.grafana_organization_user:
-    org_id: "{{ org.org.id }}"
-    login: orgtest
-    state: absent
-  register: result
-  when: not ansible_check_mode
+    - name: Update existing user role
+      community.grafana.grafana_organization_user:
+        login: orgtest
+        role: editor
+        state: present
+      register: update
 
-- ansible.builtin.assert:
-    that:
-      - result.failed == false
-      - result.changed == true
-  when: not ansible_check_mode
+    - name: Update existing user role - idempotency
+      community.grafana.grafana_organization_user:
+        login: orgtest
+        role: editor
+        state: present
+      register: update_idemp
 
-- name: Add user to the new organization by org_name
-  community.grafana.grafana_organization_user:
-    org_name: "{{ org.org.name }}"
-    login: orgtest
-    role: admin
-    state: present
-  register: result
-  when: not ansible_check_mode
+    - name: Check updates
+      ansible.builtin.assert:
+        that:
+          - update_check is ansible.builtin.skipped
+          - update is ansible.builtin.changed
+          - update_idemp is not ansible.builtin.changed
+          - update.user.orgId == 1
+          - update.user.role == 'Editor'
 
-- ansible.builtin.assert:
-    that:
-      - result.failed == false
-      - result.changed == true
-      - result.user.orgId == org.org.id
-      - result.user.role == 'Admin'
-  when: not ansible_check_mode
+    - name: Create a new organization
+      community.grafana.grafana_organization:
+        name: neworgtest
+        state: present
+      register: org
 
-- name: Remove user from new organization by org_name
-  community.grafana.grafana_organization_user:
-    org_name: "{{ org.org.name }}"
-    login: orgtest
-    state: absent
-  register: result
-  when: not ansible_check_mode
+    - name: Add user to the new organization by org_id - check mode
+      community.grafana.grafana_organization_user:
+        org_id: "{{ org.org.id }}"
+        login: orgtest
+        role: admin
+        state: present
+      check_mode: true
+      register: add_org_id_check
 
-- ansible.builtin.assert:
-    that:
-      - result.failed == false
-      - result.changed == true
-  when: not ansible_check_mode
+    - name: Add user to the new organization by org_id
+      community.grafana.grafana_organization_user:
+        org_id: "{{ org.org.id }}"
+        login: orgtest
+        role: admin
+        state: present
+      register: add_org_id
+
+    - name: Check adds by org_id
+      ansible.builtin.assert:
+        that:
+          - add_org_id_check is ansible.builtin.skipped
+          - add_org_id is ansible.builtin.changed
+          - add_org_id.user.orgId == org.org.id
+          - add_org_id.user.role == 'Admin'
+
+    - name: Remove user from new organization by org_id - check mode
+      community.grafana.grafana_organization_user:
+        org_id: "{{ org.org.id }}"
+        login: orgtest
+        state: absent
+      check_mode: true
+      register: remove_org_id_check
+
+    - name: Remove user from new organization by org_id
+      community.grafana.grafana_organization_user:
+        org_id: "{{ org.org.id }}"
+        login: orgtest
+        state: absent
+      register: remove_org_id
+
+    - name: Check removes by org_id
+      ansible.builtin.assert:
+        that:
+          - remove_org_id_check is ansible.builtin.skipped
+          - remove_org_id is ansible.builtin.changed
+
+    - name: Add user to the new organization by org_name - check mode
+      community.grafana.grafana_organization_user:
+        org_name: "{{ org.org.name }}"
+        login: orgtest
+        role: admin
+        state: present
+      check_mode: true
+      register: add_org_name_check
+
+    - name: Add user to the new organization by org_name
+      community.grafana.grafana_organization_user:
+        org_name: "{{ org.org.name }}"
+        login: orgtest
+        role: admin
+        state: present
+      register: add_org_name
+
+    - name: Check adds by org_name
+      ansible.builtin.assert:
+        that:
+          - add_org_name_check is ansible.builtin.skipped
+          - add_org_name is ansible.builtin.changed
+          - add_org_name.user.orgId == org.org.id
+          - add_org_name.user.role == 'Admin'
+
+    - name: Remove user from new organization by org_name - check mode
+      community.grafana.grafana_organization_user:
+        org_name: "{{ org.org.name }}"
+        login: orgtest
+        state: absent
+      check_mode: true
+      register: remove_org_name_check
+
+    - name: Remove user from new organization by org_name
+      community.grafana.grafana_organization_user:
+        org_name: "{{ org.org.name }}"
+        login: orgtest
+        state: absent
+      register: remove_org_name
+
+    - name: Check removes by org_name
+      ansible.builtin.assert:
+        that:
+          - remove_org_name_check is ansible.builtin.skipped
+          - remove_org_name is ansible.builtin.changed

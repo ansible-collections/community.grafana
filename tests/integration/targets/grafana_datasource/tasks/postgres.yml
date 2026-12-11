@@ -13,10 +13,12 @@
     additional_json_data:
       timescaledb: true
 
-- ansible.builtin.debug:
+- name: Show create postgres datasource result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check create postgres datasource
+  ansible.builtin.assert:
     that:
       - result.changed
       - result.msg == 'Datasource datasource-postgres created'
@@ -35,10 +37,12 @@
     additional_json_data:
       timescaledb: true
 
-- ansible.builtin.debug:
+- name: Show postgres datasource creation idempotency result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Verify postgres datasource creation idempotency
+  ansible.builtin.assert:
     that:
       - not result.changed
       - result.datasource.basicAuth == false
@@ -61,10 +65,12 @@
     name: datasource-postgres
     state: absent
 
-- ansible.builtin.debug:
+- name: Show delete postgres datasource result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check delete postgres datasource
+  ansible.builtin.assert:
     that:
       - result.changed
 
@@ -74,9 +80,11 @@
     name: datasource-postgres
     state: absent
 
-- ansible.builtin.debug:
+- name: Show delete postgres datasource result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check delete postgres datasource
+  ansible.builtin.assert:
     that:
       - not result.changed

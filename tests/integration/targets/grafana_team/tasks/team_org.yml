@@ -11,11 +11,13 @@
     state: present
   register: result
 
-- ansible.builtin.set_fact:
+- name: Set expected team members
+  ansible.builtin.set_fact:
     expected_members: "{{ auto_member | ternary(['********@localhost', 'jane.doe@example.com', 'john+doe@example.com'], ['jane.doe@example.com', 'john+doe@example.com'])
       }}"
 
-- ansible.builtin.assert:
+- name: Check create a Team with members
+  ansible.builtin.assert:
     that:
       - result.changed == true
       - result.team.name == 'grafana working group'
@@ -23,7 +25,6 @@
       - result.team.email == 'foo.bar@example.com'
       - result.team.memberCount == (expected_members|length)
       - result.team.members == expected_members
-  when: not ansible_check_mode
 
 - name: Ensure a Team exists with member not enforced
   community.grafana.grafana_team:
@@ -36,7 +37,8 @@
     state: present
   register: result
 
-- ansible.builtin.assert:
+- name: Check a Team exists with member not enforced
+  ansible.builtin.assert:
     that:
       - result.changed == false
       - result.team.name == 'grafana working group'
@@ -44,9 +46,9 @@
       - result.team.email == 'foo.bar@example.com'
       - result.team.memberCount == (expected_members|length)
       - result.team.members == expected_members
-  when: not ansible_check_mode
 
-- ansible.builtin.set_fact:
+- name: Set enforced and expected team members
+  ansible.builtin.set_fact:
     enforced_members: "{{ auto_member | ternary(['admin@localhost', 'john+doe@example.com'], ['john+doe@example.com']) }}"
     expected_members: "{{ auto_member | ternary(['********@localhost', 'john+doe@example.com'], ['john+doe@example.com']) }}"
 
@@ -61,7 +63,8 @@
     state: present
   register: result
 
-- ansible.builtin.assert:
+- name: Check a Team exists with member enforced
+  ansible.builtin.assert:
     that:
       - result.changed == true
       - result.team.name == 'grafana working group'
@@ -79,7 +82,8 @@
     state: present
   register: result
 
-- ansible.builtin.assert:
+- name: Check a Team exists with members omitted
+  ansible.builtin.assert:
     that:
       - result.changed == false
       - result.team.name == 'grafana working group'
@@ -87,7 +91,6 @@
       - result.team.email == 'foo.bar@example.com'
       - result.team.memberCount == (expected_members|length)
       - result.team.members == expected_members
-  when: not ansible_check_mode
 
 - name: Add new member to existing Team
   community.grafana.grafana_team:
@@ -101,11 +104,13 @@
     state: present
   register: result
 
-- ansible.builtin.set_fact:
+- name: Set expected team members after adding a member
+  ansible.builtin.set_fact:
     expected_members: "{{ auto_member | ternary(['********@localhost', 'jane.doe@example.com', 'john+doe@example.com'], ['jane.doe@example.com', 'john+doe@example.com'])
       }}"
 
-- ansible.builtin.assert:
+- name: Check add new member to existing Team
+  ansible.builtin.assert:
     that:
       - result.changed == true
       - result.team.name == 'grafana working group'
@@ -113,7 +118,6 @@
       - result.team.email == 'foo.bar@example.com'
       - result.team.memberCount == (expected_members|length)
       - result.team.members == expected_members
-  when: not ansible_check_mode
 
 - name: Delete team
   ansible.builtin.import_tasks:

@@ -12,10 +12,12 @@
     aws_secret_key: mel10n
     aws_custom_metrics_namespaces: n1,n2
 
-- ansible.builtin.debug:
+- name: Show create cloudwatch datasource result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check create cloudwatch datasource
+  ansible.builtin.assert:
     that:
       - result.changed
       - result.msg == 'Datasource datasource-cloudwatch created'
@@ -49,10 +51,12 @@
     aws_secret_key: mel10n
     aws_custom_metrics_namespaces: n1,n2
 
-- ansible.builtin.debug:
+- name: Show cloudwatch datasource creation idempotency result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Verify cloudwatch datasource creation idempotency
+  ansible.builtin.assert:
     that:
       - not result.changed
       - result.datasource.access == 'proxy'
@@ -78,10 +82,12 @@
     name: datasource-cloudwatch
     state: absent
 
-- ansible.builtin.debug:
+- name: Show delete cloudwatch datasource result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check delete cloudwatch datasource
+  ansible.builtin.assert:
     that:
       - result.changed
       - result.msg == 'Datasource datasource-cloudwatch deleted.'
@@ -92,9 +98,11 @@
     name: datasource-cloudwatch
     state: absent
 
-- ansible.builtin.debug:
+- name: Show delete cloudwatch datasource (idempotency) result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check delete cloudwatch datasource (idempotency)
+  ansible.builtin.assert:
     that:
       - not result.changed

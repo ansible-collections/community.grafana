@@ -7,10 +7,12 @@
     ds_type: loki
     ds_url: https://loki.company.com:3100
 
-- ansible.builtin.debug:
+- name: Show create loki datasource result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check create loki datasource
+  ansible.builtin.assert:
     that:
       - result.changed
       - result.msg == 'Datasource datasource-loki created'
@@ -23,10 +25,12 @@
     ds_type: loki
     ds_url: https://loki.company.com:3100
 
-- ansible.builtin.debug:
+- name: Show loki datasource creation idempotency result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Verify loki datasource creation idempotency
+  ansible.builtin.assert:
     that:
       - not result.changed
       - result.datasource.basicAuth == false
@@ -49,10 +53,12 @@
     name: datasource-loki
     state: absent
 
-- ansible.builtin.debug:
+- name: Show delete loki datasource result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check delete loki datasource
+  ansible.builtin.assert:
     that:
       - result.changed
       - result.msg == 'Datasource datasource-loki deleted.'
@@ -63,9 +69,11 @@
     name: datasource-loki
     state: absent
 
-- ansible.builtin.debug:
+- name: Show delete loki datasource (idempotency) result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check delete loki datasource (idempotency)
+  ansible.builtin.assert:
     that:
       - not result.changed

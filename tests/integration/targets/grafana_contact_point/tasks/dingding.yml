@@ -7,10 +7,12 @@
     type: dingding
     dingding_url: https://example.org
 
-- ansible.builtin.debug:
+- name: Show create dingding contact point result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check create dingding contact point
+  ansible.builtin.assert:
     that:
       - result.changed
       - result.state == "present"
@@ -26,10 +28,12 @@
     type: dingding
     dingding_url: https://example.org
 
-- ansible.builtin.debug:
+- name: Show create dingding contact point (idempotency) result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check create dingding contact point (idempotency)
+  ansible.builtin.assert:
     that:
       - not result.changed
       - result.state == "present"
@@ -45,10 +49,12 @@
     type: dingding
     dingding_url: https://example-update.org
 
-- ansible.builtin.debug:
+- name: Show update dingding contact point result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check update dingding contact point
+  ansible.builtin.assert:
     that:
       - result.changed
       - result.state == "present"
@@ -63,10 +69,12 @@
     uid: dingding
     state: absent
 
-- ansible.builtin.debug:
+- name: Show delete dingding contact point result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check delete dingding contact point
+  ansible.builtin.assert:
     that:
       - result.changed
       - result.state == "absent"
@@ -78,10 +86,12 @@
     uid: dingding
     state: absent
 
-- ansible.builtin.debug:
+- name: Show delete dingding contact point (idempotency) result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check delete dingding contact point (idempotency)
+  ansible.builtin.assert:
     that:
       - not result.changed
       - result.state == "absent"

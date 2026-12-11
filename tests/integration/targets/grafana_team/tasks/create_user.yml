@@ -7,13 +7,13 @@
     password: userpassword
     state: present
   register: result
-- ansible.builtin.assert:
+- name: Check create a Grafana user - John
+  ansible.builtin.assert:
     that:
       - result.changed == true
       - result.user.name == 'John'
       - result.user.email == 'john+doe@example.com'
       - result.user.isGrafanaAdmin == false
-  when: not ansible_check_mode
 
 - name: Create a Grafana user - Jane
   community.grafana.grafana_user:
@@ -23,10 +23,10 @@
     password: userpassword
     state: present
   register: result
-- ansible.builtin.assert:
+- name: Check create a Grafana user - Jane
+  ansible.builtin.assert:
     that:
       - result.changed == true
       - result.user.name == 'Jane'
       - result.user.email == 'jane.doe@example.com'
       - result.user.isGrafanaAdmin == false
-  when: not ansible_check_mode

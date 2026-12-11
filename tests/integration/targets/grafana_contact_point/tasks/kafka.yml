@@ -8,10 +8,12 @@
     kafka_rest_proxy_url: https://example.org
     kafka_topic: test
 
-- ansible.builtin.debug:
+- name: Show create kafka contact point result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check create kafka contact point
+  ansible.builtin.assert:
     that:
       - result.changed
       - result.state == "present"
@@ -28,10 +30,12 @@
     kafka_rest_proxy_url: https://example.org
     kafka_topic: test
 
-- ansible.builtin.debug:
+- name: Show create kafka contact point (idempotentcy) result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check create kafka contact point (idempotentcy)
+  ansible.builtin.assert:
     that:
       - not result.changed
       - result.state == "present"
@@ -48,10 +52,12 @@
     kafka_rest_proxy_url: https://example-update.org
     kafka_topic: test-update
 
-- ansible.builtin.debug:
+- name: Show update kafka contact point result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check update kafka contact point
+  ansible.builtin.assert:
     that:
       - result.changed
       - result.state == "present"
@@ -66,10 +72,12 @@
     uid: kafka
     state: absent
 
-- ansible.builtin.debug:
+- name: Show delete kafka contact point result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check delete kafka contact point
+  ansible.builtin.assert:
     that:
       - result.changed
       - result.state == "absent"
@@ -81,10 +89,12 @@
     uid: kafka
     state: absent
 
-- ansible.builtin.debug:
+- name: Show delete kafka contact point (idempotency) result
+  ansible.builtin.debug:
     var: result
 
-- ansible.builtin.assert:
+- name: Check delete kafka contact point (idempotency)
+  ansible.builtin.assert:
     that:
       - not result.changed
       - result.state == "absent"
