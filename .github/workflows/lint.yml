@@ -1,36 +1,53 @@
+---
+# Linters run through antsibull-nox (see noxfile.py and antsibull-nox.toml).
 name: Lint
 
 on:
   push:
     branches:
       - main
+      - stable-*
   pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
 
 jobs:
-  python:
+  lint:
+    name: Lint (${{ matrix.session }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # Session names come from antsibull-nox.toml; list them with `nox --list`.
+        # lint runs black (formatters).
+        session: ["lint", "ansible-lint"]
+    steps:
+      - name: Check out collection
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run ${{ matrix.session }}
+        uses: ansible-community/antsibull-nox@stable-1
+        with:
+          sessions: ${{ matrix.session }}
+
+  # Stable status check name for branch protection.
+  lint-check:
+    name: lint-check
+    if: always()
+    needs:
+      - lint
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Get changed files
-        id: changed-files
-        uses: tj-actions/changed-files@v46
+      - name: Decide whether the needed jobs succeeded or failed
+        uses: re-actors/alls-green@b5b5b37504aa4183270bd3d855c52a67f212be35 # v1.3.0
         with:
-          files: "**/*.py"
-
-      - if: ${{ steps.changed-files.outputs.all_changed_files != '' }}
-        uses: psf/black@stable
-        with:
-          src: ${{ steps.changed-files.outputs.all_changed_files }}
-
-      - if: ${{ steps.changed-files.outputs.all_changed_files != '' }}
-        uses: chartboost/ruff-action@v1
-        with:
-          src: ${{ steps.changed-files.outputs.all_changed_files }}
-  ansible:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Run ansible-lint
-        uses: ansible/ansible-lint@main
+          jobs: ${{ toJSON(needs) }}

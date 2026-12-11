@@ -13,3 +13,16 @@ default = true
 min_version = "2.19"
 max_version = "2.22"
 include_devel = true
+
+# Only black runs here. Most run_* options default to true, so the tools
+# ansible-test sanity already covers (yamllint, pylint, flake8 via pep8) and the
+# ones we don't use (isort, mypy) must be turned off explicitly.
+[sessions.lint]
+run_black = true
+run_isort = false
+run_flake8 = false
+run_pylint = false
+run_yamllint = false
+run_mypy = false
+
+[sessions.ansible_lint]

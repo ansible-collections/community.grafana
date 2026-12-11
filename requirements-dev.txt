@@ -7,6 +7,5 @@
 nox>=2025.02.09
 antsibull-nox
 
-# Python formatting and linting (same tools as .github/workflows/lint.yml)
+# Python formatting (nox -e lint runs the same check in CI)
 black
-ruff
