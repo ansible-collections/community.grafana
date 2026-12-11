@@ -1,0 +1,32 @@
+---
+# Pull requests that change existing plugins, modules, roles, playbooks or
+# meta/runtime.yml must add a fragment to changelogs/fragments/. To bypass the
+# check (for example for CI-only or test-only changes), add the skip-changelog
+# label to the pull request. The label must exist in the repository.
+name: Changelog
+
+on:
+  pull_request:
+    # labeled/unlabeled re-run the check when the skip-changelog label changes.
+    types:
+      - opened
+      - reopened
+      - labeled
+      - unlabeled
+      - synchronize
+    branches:
+      - main
+      - stable-*
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # The check inside is skipped when the pull request has the skip-changelog label.
+  # ansible-network/github_actions has no release tags, so this pin is updated by hand.
+  changelog:
+    uses: ansible-network/github_actions/.github/workflows/changelog.yml@38b45197e14346c2e1b9d4bca048d0ff8c29a9b2 # main

@@ -1,0 +1,55 @@
+---
+# Sanity tests run through antsibull-nox (see noxfile.py and antsibull-nox.toml).
+name: Sanity
+
+on:
+  push:
+    branches:
+      - main
+      - stable-*
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  sanity:
+    name: Sanity (Ⓐ${{ matrix.ansible }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    continue-on-error: ${{ matrix.ansible == 'devel' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # Session names come from antsibull-nox.toml; list them with `nox --list`.
+        # The ansible list is kept up to date by .github/workflows/check_releases.yml.
+        ansible: ["devel", "2.22", "2.21", "2.20", "2.19"]
+    steps:
+      - name: Check out collection
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run sanity tests
+        uses: ansible-community/antsibull-nox@stable-1
+        with:
+          sessions: ansible-test-sanity-${{ matrix.ansible }}
+          extra-python-versions: "3.13"
+
+  # Stable status check name for branch protection.
+  sanity-check:
+    name: sanity-check
+    if: always()
+    needs:
+      - sanity
+    runs-on: ubuntu-latest
+    steps:
+      - name: Decide whether the needed jobs succeeded or failed
+        uses: re-actors/alls-green@b5b5b37504aa4183270bd3d855c52a67f212be35 # v1.3.0
+        with:
+          jobs: ${{ toJSON(needs) }}

@@ -1,0 +1,15 @@
+[sessions]
+
+# min_version and max_version are kept up to date by
+# .github/workflows/check_releases.yml.
+[sessions.ansible_test_sanity]
+default = true
+min_version = "2.19"
+max_version = "2.22"
+include_devel = true
+
+[sessions.ansible_test_units]
+default = true
+min_version = "2.19"
+max_version = "2.22"
+include_devel = true
