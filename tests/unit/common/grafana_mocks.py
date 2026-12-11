@@ -103,11 +103,16 @@ class FakeGrafana:
         self.requests = []
         self._routes = {}
 
-    def route(self, method, path, body=None, status=200):
-        """Register a response. A 2xx response without a body returns ``{}``."""
+    def route(self, method, path, body=None, status=200, info=None):
+        """Register a response. A 2xx response without a body returns ``{}``.
+
+        ``info`` keys are added to the info dict fetch_url returns.
+        """
         if body is None and 200 <= status < 300:
             body = {}
-        self._routes.setdefault((method, path), []).append(mock_response(body, status))
+        self._routes.setdefault((method, path), []).append(
+            mock_response(body, status, info)
+        )
         return self
 
     def __call__(self, module, url, data=None, headers=None, method="GET", **kwargs):
