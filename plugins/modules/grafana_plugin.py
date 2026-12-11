@@ -282,13 +282,10 @@ def main():
         result = grafana_plugin(module, module.params)
     except GrafanaCliException as e:
         module.fail_json(failed=True, msg="{0}".format(e))
-        return
     except Exception as e:
         module.fail_json(failed=True, msg="{0} : {1} ".format(type(e), e))
-        return
 
     module.exit_json(failed=False, **result)
-    return
 
 
 if __name__ == "__main__":
