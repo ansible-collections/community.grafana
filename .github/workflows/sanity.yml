@@ -36,7 +36,7 @@ jobs:
           persist-credentials: false
 
       - name: Run sanity tests
-        uses: ansible-community/antsibull-nox@stable-1
+        uses: ansible-community/antsibull-nox@df367a3e6695b8c85222124f954bd37c27a8b396 # 1.11.1
         with:
           sessions: ansible-test-sanity-${{ matrix.ansible }}
           extra-python-versions: "3.13"

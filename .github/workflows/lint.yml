@@ -35,7 +35,7 @@ jobs:
           persist-credentials: false
 
       - name: Run ${{ matrix.session }}
-        uses: ansible-community/antsibull-nox@stable-1
+        uses: ansible-community/antsibull-nox@df367a3e6695b8c85222124f954bd37c27a8b396 # 1.11.1
         with:
           sessions: ${{ matrix.session }}
 
