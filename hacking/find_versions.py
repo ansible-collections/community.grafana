@@ -94,8 +94,8 @@ class GrafanaReleases(GitHubReleases):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2 or sys.argv[1] not in ("grafana", "ansible"):
-        print("Usage: find_versions.py [grafana|ansible]", file=sys.stderr)
+    if len(sys.argv) != 2 or sys.argv[1] not in ("grafana", "ansible", "ansible-nox"):
+        print("Usage: find_versions.py [grafana|ansible|ansible-nox]", file=sys.stderr)
         sys.exit(1)
 
     if sys.argv[1] == "grafana":
@@ -104,4 +104,9 @@ if __name__ == "__main__":
         releases_handler = AnsibleReleases("ansible/ansible")
 
     versions = releases_handler.get_latest_versions()
+    if sys.argv[1] == "ansible-nox":
+        # antsibull-nox names its sessions after bare versions, e.g.
+        # ansible-test-units-2.21 rather than stable-2.21. The nox unit tests
+        # do not run against milestone.
+        versions = [v.removeprefix("stable-") for v in versions if v != "milestone"]
     print(json.dumps(versions))

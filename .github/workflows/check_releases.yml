@@ -34,6 +34,15 @@ jobs:
             sed -i "s/grafana_version:.*/grafana_version: $RELEASES_LIST/" .github/workflows/ansible-test.yml README.md
           elif [[ "${{ matrix.target }}" == "ansible" ]]; then
             sed -i "s/ansible_version:.*/ansible_version: $RELEASES_LIST/" .github/workflows/ansible-test.yml README.md
+
+            # Nox sessions use bare versions (2.21, not stable-2.21).
+            NOX_LIST="$(python3 hacking/find_versions.py ansible-nox)"
+            NEWEST="$(jq -r '[.[] | select(test("^[0-9]"))] | first' <<< "$NOX_LIST")"
+            OLDEST="$(jq -r '[.[] | select(test("^[0-9]"))] | last' <<< "$NOX_LIST")"
+
+            sed -i "s/^\(\s*\)ansible: \[.*/\1ansible: $NOX_LIST/" .github/workflows/units.yml
+            sed -i -e "s/^min_version = .*/min_version = \"$OLDEST\"/" \
+                   -e "s/^max_version = .*/max_version = \"$NEWEST\"/" antsibull-nox.toml
           fi
 
       - name: Create Pull Request

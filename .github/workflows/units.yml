@@ -1,0 +1,103 @@
+---
+# Unit tests run through antsibull-nox (see noxfile.py and antsibull-nox.toml).
+#
+# Keep the workflow name "Units": sonarcloud.yml is triggered by this name with
+# workflow_run, and downloads the units-coverage and pr-metadata artifacts.
+name: Units
+
+on:
+  push:
+    branches:
+      - main
+      - stable-*
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  units:
+    name: Units (Ⓐ${{ matrix.ansible }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    continue-on-error: ${{ matrix.ansible == 'devel' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # Session names come from antsibull-nox.toml; list them with `nox --list`.
+        ansible: ["devel", "2.22", "2.21", "2.20", "2.19"]
+    steps:
+      - name: Check out collection
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run unit tests
+        uses: ansible-community/antsibull-nox@stable-1
+        with:
+          sessions: ansible-test-units-${{ matrix.ansible }}
+          extra-python-versions: "3.13"
+
+  coverage:
+    name: Units coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out collection
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run unit tests with coverage
+        uses: ansible-community/antsibull-nox@stable-1
+        with:
+          sessions: ansible-test-units-coverage
+          extra-python-versions: "3.13"
+
+      - name: Upload coverage artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: units-coverage
+          path: coverage-reports/*.xml
+          if-no-files-found: error
+
+  pr-metadata:
+    name: Record pull request metadata
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Write pr-metadata.json
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: >-
+          jq -n --argjson number "${PR_NUMBER}" --arg head_sha "${HEAD_SHA}"
+          '{number: $number, head_sha: $head_sha}' > pr-metadata.json
+
+      - name: Upload pr-metadata artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pr-metadata
+          path: pr-metadata.json
+          if-no-files-found: error
+
+  # Stable status check name for branch protection.
+  unit-check:
+    name: unit-check
+    if: always()
+    needs:
+      - units
+      - coverage
+      - pr-metadata
+    runs-on: ubuntu-latest
+    steps:
+      - name: Decide whether the needed jobs succeeded or failed
+        uses: re-actors/alls-green@b5b5b37504aa4183270bd3d855c52a67f212be35 # v1.3.0
+        with:
+          allowed-skips: pr-metadata
+          jobs: ${{ toJSON(needs) }}

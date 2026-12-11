@@ -1,3 +1,7 @@
 .idea/
 __pycache__/
 changelogs/.plugin-cache.yaml
+.nox/
+coverage-reports/
+tests/output/
+.venv/
