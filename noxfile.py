@@ -35,9 +35,9 @@ REPO_ROOT = Path(__file__).parent.resolve()
 # The default ansible-core is the newest one the unit test sessions cover
 # (max_version in antsibull-nox.toml).
 with open(REPO_ROOT / "antsibull-nox.toml", "rb") as f:
-    DEFAULT_ANSIBLE_CORE_VERSION = tomllib.load(f)["sessions"][
-        "ansible_test_units"
-    ]["max_version"]
+    DEFAULT_ANSIBLE_CORE_VERSION = tomllib.load(f)["sessions"]["ansible_test_units"][
+        "max_version"
+    ]
 DEFAULT_PYTHON_VERSION = "3.13"
 DEFAULT_GRAFANA_VERSION = "12.0.2"
 
