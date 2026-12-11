@@ -29,8 +29,6 @@ jobs:
         # Session names come from antsibull-nox.toml; list them with `nox --list`.
         # The ansible list is kept up to date by .github/workflows/check_releases.yml.
         ansible: ["devel", "2.22", "2.21", "2.20", "2.19"]
-        include:
-          - ansible: milestone
     steps:
       - name: Check out collection
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
