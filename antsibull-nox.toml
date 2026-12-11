@@ -13,3 +13,8 @@ default = true
 min_version = "2.19"
 max_version = "2.22"
 include_devel = true
+
+[sessions.lint]
+run_black = true
+
+[sessions.ansible_lint]
