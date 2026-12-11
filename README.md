@@ -144,6 +144,15 @@ In your playbooks, you can set [module defaults](https://github.com/ansible/ansi
 
 If you want to develop new content for this collection or improve what's already here, the easiest way to work on the collection is to clone it into one of the configured [`COLLECTIONS_PATHS`](https://docs.ansible.com/ansible/latest/reference_appendices/config.html#collections-paths), and work on it there.
 
+### Testing with `nox`
+
+Sanity and unit tests run through [antsibull-nox](https://github.com/ansible-community/antsibull-nox), both in CI and locally. Install the tools with `pip install -r requirements-dev.txt` (docker or podman is also required), then:
+
+    nox --list                         # list the available sessions
+    make sanity                        # sanity tests with the newest ansible-core
+    make sanity ANSIBLE=devel          # sanity tests with another ansible-core version
+    make units                         # unit tests with coverage
+
 ### Testing with `ansible-test`
 
 The `tests` directory contains configuration for running sanity and integration tests using [`ansible-test`](https://docs.ansible.com/ansible/latest/dev_guide/testing_integration.html).

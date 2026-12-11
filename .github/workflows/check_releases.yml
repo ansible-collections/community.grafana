@@ -40,7 +40,8 @@ jobs:
             NEWEST="$(jq -r '[.[] | select(test("^[0-9]"))] | first' <<< "$NOX_LIST")"
             OLDEST="$(jq -r '[.[] | select(test("^[0-9]"))] | last' <<< "$NOX_LIST")"
 
-            sed -i "s/^\(\s*\)ansible: \[.*/\1ansible: $NOX_LIST/" .github/workflows/units.yml
+            sed -i "s/^\(\s*\)ansible: \[.*/\1ansible: $NOX_LIST/" .github/workflows/units.yml .github/workflows/sanity.yml
+            # Updates both the sanity and units sections.
             sed -i -e "s/^min_version = .*/min_version = \"$OLDEST\"/" \
                    -e "s/^max_version = .*/max_version = \"$NEWEST\"/" antsibull-nox.toml
           fi
