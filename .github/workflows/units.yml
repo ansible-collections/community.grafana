@@ -38,7 +38,7 @@ jobs:
           persist-credentials: false
 
       - name: Run unit tests
-        uses: ansible-community/antsibull-nox@stable-1
+        uses: ansible-community/antsibull-nox@df367a3e6695b8c85222124f954bd37c27a8b396 # 1.11.1
         with:
           sessions: ansible-test-units-${{ matrix.ansible }}
           extra-python-versions: "3.13"
@@ -54,7 +54,7 @@ jobs:
           persist-credentials: false
 
       - name: Run unit tests with coverage
-        uses: ansible-community/antsibull-nox@stable-1
+        uses: ansible-community/antsibull-nox@df367a3e6695b8c85222124f954bd37c27a8b396 # 1.11.1
         with:
           sessions: ansible-test-units-coverage
           extra-python-versions: "3.13"
