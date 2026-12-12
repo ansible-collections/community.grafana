@@ -197,6 +197,16 @@
         "bug",
         "code"
       ]
+    },
+    {
+      "login": "mikemorency",
+      "name": "Mike Morency",
+      "avatar_url": "https://avatars.githubusercontent.com/u/10857466?v=4",
+      "profile": "https://github.com/mikemorency",
+      "contributions": [
+        "code",
+        "maintenance"
+      ]
     }
   ],
   "contributorsPerLine": 7,

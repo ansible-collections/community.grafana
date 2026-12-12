@@ -4,8 +4,8 @@ name: grafana
 version: 2.3.0
 readme: README.md
 authors:
-  - Rémi REY (@rrey)
-  - Thierry Sallé (@seuf)
+  - Mike Morency (@mikemorency)
+  - Moritz (@Nemental)
 description: Collection allowing to interact with Grafana APIs
 license_file: LICENSE
 tags:
