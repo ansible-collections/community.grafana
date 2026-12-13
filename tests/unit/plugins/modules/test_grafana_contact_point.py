@@ -170,9 +170,26 @@ class TestGrafanaContactPointModule(ModuleTestCase):
 
         put = api.sent("PUT", CP_PATH + "/email")[0]
         assert "X-Disable-Provenance" not in put.headers
-        # provenance is dropped from the new state, so the result differs.
-        assert result["changed"] is True
+        # provenance is ignored on both sides of the comparison.
+        assert result["changed"] is False
         assert result["contact_point"] == EMAIL_CP
+        assert "diff" not in result
+
+    def test_update_provisioned_contact_point_changed(self, patch_fetch_url):
+        provisioned = dict(EMAIL_CP, provenance="api")
+        updated = dict(provisioned, name="Mail")
+        api = fake_grafana([provisioned], [updated])
+        api.route("PUT", CP_PATH + "/email", status=202)
+        patch_fetch_url(api)
+
+        result = run_module(grafana_contact_point.main, email_args(name="Mail"))
+
+        assert result["changed"] is True
+        assert result["contact_point"] == dict(EMAIL_CP, name="Mail")
+        assert result["diff"] == {
+            "before": provisioned,
+            "after": dict(EMAIL_CP, name="Mail"),
+        }
 
     def test_cannot_disable_provisioning(self, patch_fetch_url):
         patch_fetch_url(fake_grafana([dict(EMAIL_CP, provenance="api")]))
