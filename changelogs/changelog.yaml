@@ -388,3 +388,19 @@ releases:
     - 433-version-parsing.yml
     - 436-team-for-orgs.yml
     release_date: '2025-07-21'
+  3.0.0:
+    changes:
+      minor_changes:
+      - Replace deprecated ``ansible.module_utils._text`` imports with ``ansible.module_utils.common.text.converters``
+        to avoid deprecation warnings in ansible-core 2.20+.
+      - Replace the deprecated ``ansible.module_utils.six`` compatibility shims with
+        their Python standard library equivalents. ``ansible.module_utils.six`` is
+        deprecated in ansible-core 2.21 and is scheduled for removal in 2.24.
+      removed_features:
+      - grafana_notification_channel - removed module
+    fragments:
+    - 444-remove-grafana-notification-channel.yml
+    - 454-ci-ansible-versions.yml
+    - remove-module-utils-six.yml
+    - text-deprecation.yml
+    release_date: '2026-12-13'

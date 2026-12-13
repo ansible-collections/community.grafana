@@ -1,10 +1,11 @@
 ---
 namespace: community
 name: grafana
-version: 2.3.0
+version: 3.0.0
 readme: README.md
 authors:
-  - Rémi REY (@rrey)
+  - Mike Morency (@mikemorency)
+  - Moritz Pötschk (@nemental)
   - Thierry Sallé (@seuf)
 description: Collection allowing to interact with Grafana APIs
 license_file: LICENSE
