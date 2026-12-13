@@ -17,6 +17,7 @@
 # Copyright: (c) 2019, Rémi REY (@rrey)
 
 from __future__ import absolute_import, division, print_function
+from ansible.module_utils.basic import AnsibleModule
 from ansible.module_utils.urls import url_argument_spec
 
 __metaclass__ = type
@@ -68,6 +69,6 @@ def parse_grafana_version(version):
 
 
 class GrafanaModuleBase:
-    def __init__(self, module):
+    def __init__(self, module: AnsibleModule) -> None:
         self.module = module
         self.params = module.params
