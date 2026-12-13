@@ -18,12 +18,20 @@ from ansible.module_utils import basic
 from ansible.module_utils.testing import patch_module_args  # ansible-core >= 2.19
 
 
-class AnsibleExitJson(Exception):
-    """Raised in place of AnsibleModule.exit_json; args[0] is the result dict."""
+class AnsibleExitJson(BaseException):
+    """Raised in place of AnsibleModule.exit_json; args[0] is the result dict.
+
+    Like the SystemExit the real exit_json raises, this is not an Exception, so
+    a module's ``except Exception`` cannot catch it.
+    """
 
 
-class AnsibleFailJson(Exception):
-    """Raised in place of AnsibleModule.fail_json; args[0] is the result dict."""
+class AnsibleFailJson(BaseException):
+    """Raised in place of AnsibleModule.fail_json; args[0] is the result dict.
+
+    Like the SystemExit the real fail_json raises, this is not an Exception, so
+    a module's ``except Exception`` cannot catch it.
+    """
 
 
 def exit_json(*args, **kwargs):

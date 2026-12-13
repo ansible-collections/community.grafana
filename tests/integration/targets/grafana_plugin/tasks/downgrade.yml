@@ -1,0 +1,46 @@
+---
+# Expects the latest version to be installed by upgrade.yml.
+- name: Downgrade to a pinned plugin version - check mode
+  community.grafana.grafana_plugin:
+    name: "{{ test_plugin }}"
+    version: "{{ test_plugin_old_version }}"
+  check_mode: true
+  register: downgrade_check
+
+- name: Gather plugins after check mode downgrade
+  community.grafana.grafana_plugin_info:
+    names: ["{{ test_plugin }}"]
+    collect_available_versions: false
+  register: downgrade_check_info
+
+- name: Downgrade to a pinned plugin version
+  community.grafana.grafana_plugin:
+    name: "{{ test_plugin }}"
+    version: "{{ test_plugin_old_version }}"
+  register: downgrade
+
+- name: Gather plugins after downgrade
+  community.grafana.grafana_plugin_info:
+    names: ["{{ test_plugin }}"]
+    collect_available_versions: false
+  register: downgrade_info
+
+- name: Downgrade to a pinned plugin version - idempotency
+  community.grafana.grafana_plugin:
+    name: "{{ test_plugin }}"
+    version: "{{ test_plugin_old_version }}"
+  register: downgrade_idemp
+
+- name: Check downgrades
+  ansible.builtin.assert:
+    that:
+      - downgrade_check is ansible.builtin.changed
+      - downgrade_check.version == test_plugin_old_version
+      - downgrade_check.diff.before.version == test_plugin_latest_version
+      - downgrade_check.diff.after.version == test_plugin_old_version
+      - downgrade_check_info.local_plugins[test_plugin].installed_version == test_plugin_latest_version
+      - downgrade is ansible.builtin.changed
+      - downgrade.version == test_plugin_old_version
+      - downgrade_info.local_plugins[test_plugin].installed_version == test_plugin_old_version
+      - downgrade_idemp is not ansible.builtin.changed
+      - downgrade_idemp.version == test_plugin_old_version

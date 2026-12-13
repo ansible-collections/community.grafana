@@ -1,0 +1,103 @@
+---
+# Upgrade from the old pinned version to a newer pinned version, then to latest.
+- name: Upgrade to a pinned plugin version - check mode
+  community.grafana.grafana_plugin:
+    name: "{{ test_plugin }}"
+    version: "{{ test_plugin_new_version }}"
+  check_mode: true
+  register: upgrade_check
+
+- name: Gather plugins after check mode upgrade
+  community.grafana.grafana_plugin_info:
+    names: ["{{ test_plugin }}"]
+    collect_available_versions: false
+  register: upgrade_check_info
+
+- name: Upgrade to a pinned plugin version
+  community.grafana.grafana_plugin:
+    name: "{{ test_plugin }}"
+    version: "{{ test_plugin_new_version }}"
+  register: upgrade
+
+- name: Gather plugins after upgrade
+  community.grafana.grafana_plugin_info:
+    names: ["{{ test_plugin }}"]
+    collect_available_versions: false
+  register: upgrade_info
+
+- name: Upgrade to a pinned plugin version - idempotency
+  community.grafana.grafana_plugin:
+    name: "{{ test_plugin }}"
+    version: "{{ test_plugin_new_version }}"
+  register: upgrade_idemp
+
+- name: Check pinned upgrades
+  ansible.builtin.assert:
+    that:
+      - upgrade_check is ansible.builtin.changed
+      - upgrade_check.version == test_plugin_new_version
+      - upgrade_check.diff.before.version == test_plugin_old_version
+      - upgrade_check.diff.after.version == test_plugin_new_version
+      - upgrade_check_info.local_plugins[test_plugin].installed_version == test_plugin_old_version
+      - upgrade is ansible.builtin.changed
+      - upgrade.version == test_plugin_new_version
+      - upgrade_info.local_plugins[test_plugin].installed_version == test_plugin_new_version
+      - upgrade_idemp is not ansible.builtin.changed
+      - upgrade_idemp.version == test_plugin_new_version
+
+- name: Look up the latest plugin version
+  community.grafana.grafana_plugin_info:
+    names: ["{{ test_plugin }}"]
+  register: latest_lookup
+
+- name: Set the latest plugin version
+  ansible.builtin.set_fact:
+    test_plugin_latest_version: "{{ latest_lookup.local_plugins[test_plugin].available_versions | first }}"
+
+- name: Make sure the latest version is newer than the pinned versions
+  ansible.builtin.assert:
+    that:
+      - test_plugin_latest_version is version(test_plugin_new_version, '>')
+      - latest_lookup.local_plugins[test_plugin].can_update
+
+# version defaults to latest
+- name: Upgrade to the latest plugin version - check mode
+  community.grafana.grafana_plugin:
+    name: "{{ test_plugin }}"
+  check_mode: true
+  register: latest_check
+
+- name: Gather plugins after check mode upgrade to latest
+  community.grafana.grafana_plugin_info:
+    names: ["{{ test_plugin }}"]
+    collect_available_versions: false
+  register: latest_check_info
+
+- name: Upgrade to the latest plugin version
+  community.grafana.grafana_plugin:
+    name: "{{ test_plugin }}"
+  register: latest
+
+- name: Gather plugins after upgrade to latest
+  community.grafana.grafana_plugin_info:
+    names: ["{{ test_plugin }}"]
+    collect_available_versions: false
+  register: latest_info
+
+- name: Upgrade to the latest plugin version - idempotency
+  community.grafana.grafana_plugin:
+    name: "{{ test_plugin }}"
+    version: latest
+  register: latest_idemp
+
+- name: Check upgrades to latest
+  ansible.builtin.assert:
+    that:
+      - latest_check is ansible.builtin.changed
+      - latest_check.version == test_plugin_latest_version
+      - latest_check_info.local_plugins[test_plugin].installed_version == test_plugin_new_version
+      - latest is ansible.builtin.changed
+      - latest.version == test_plugin_latest_version
+      - latest_info.local_plugins[test_plugin].installed_version == test_plugin_latest_version
+      - latest_idemp is not ansible.builtin.changed
+      - latest_idemp.version == test_plugin_latest_version
