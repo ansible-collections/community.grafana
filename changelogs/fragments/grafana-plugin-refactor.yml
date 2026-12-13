@@ -1,0 +1,13 @@
+---
+minor_changes:
+  - grafana_plugin - add support for check mode and diff mode.
+  - grafana_plugin - add the ``grafana_homepath`` option, which is passed to the CLI as ``--homepath``
+    and defaults to ``/usr/share/grafana``.
+  - grafana_plugin - fail with a clear message if the installed version does not match ``version`` after installing,
+    for example when the plugin at ``grafana_plugin_url`` has a different version.
+bugfixes:
+  - grafana_plugin - fall back to ``grafana cli`` when the deprecated ``grafana-cli`` binary is not available
+    (https://github.com/ansible-collections/community.grafana/issues/452).
+  - grafana_plugin - fix plugin installation failing on Grafana 11.6 and later when the CLI cannot find the Grafana home directory
+    (https://github.com/ansible-collections/community.grafana/issues/450,
+    https://github.com/ansible-collections/community.grafana/pull/451).
