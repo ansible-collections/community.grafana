@@ -1,9 +1,29 @@
+---
+# Integration tests run through antsibull-nox (see noxfile.py and antsibull-nox.toml).
+# Each session starts its own Grafana container, so no service is needed here.
+#
+# On pull requests, change detection makes ansible-test run only the targets
+# affected by the PR. Pushes, manual runs and the weekly schedule run every target.
 name: CI
+
 on:
   push:
     branches:
       - main
+      - stable-*
   pull_request:
+  workflow_dispatch:
+  # Weekly full run (change detection is off outside pull requests):
+  # Saturday 11 PM EST (midnight EDT), which is Sunday 04:00 UTC.
+  schedule:
+    - cron: '0 4 * * 0'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
 
 jobs:
   # Test versions live in .github/versions/ so check_releases.yml can bump them
@@ -24,59 +44,57 @@ jobs:
         id: read
         run: |
           echo "grafana=$(jq -c . .github/versions/grafana.json)" >> "$GITHUB_OUTPUT"
-          echo "ansible=$(jq -c . .github/versions/ansible.json)" >> "$GITHUB_OUTPUT"
+          echo "ansible=$(jq -c . .github/versions/ansible-nox.json)" >> "$GITHUB_OUTPUT"
 
   integration:
     needs: versions
+    name: Integration (Ⓐ${{ matrix.ansible }}, Grafana ${{ matrix.grafana_version }})
     runs-on: ubuntu-latest
+    timeout-minutes: 60
+    continue-on-error: ${{ matrix.ansible == 'devel' }}
     strategy:
       fail-fast: false
       matrix:
         grafana_version: ${{ fromJSON(needs.versions.outputs.grafana) }}
-        ansible_version: ${{ fromJSON(needs.versions.outputs.ansible) }}
-        python_version: ["3.13"]
-    services:
-      grafana:
-        image: grafana/grafana:${{ matrix.grafana_version }}
+        ansible: ${{ fromJSON(needs.versions.outputs.ansible) }}
     steps:
-      - name: Perform testing
-        uses: ansible-community/ansible-test-gh-action@6ded727edb598e670ac056a8e680ca4050bac0a3 # v1.18.0
-        with:
-          ansible-core-version: ${{ matrix.ansible_version }}
-          target-python-version: ${{ matrix.python_version }}
-          testing-type: integration
-
-  molecule:
-    needs: versions
-    runs-on: ubuntu-latest
-    env:
-      PY_COLORS: 1
-      ANSIBLE_FORCE_COLOR: 1
-    strategy:
-      fail-fast: false
-      matrix:
-        grafana_version: ${{ fromJSON(needs.versions.outputs.grafana) }}
-        ansible_version: ${{ fromJSON(needs.versions.outputs.ansible) }}
-        python_version: ["3.13"]
-    services:
-      grafana:
-        image: grafana/grafana:${{ matrix.grafana_version }}
-        ports: ["3000:3000"]
-    steps:
-      - name: Checkout repo
+      # Change detection diffs against the base branch, so it needs full history.
+      - name: Check out collection
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: ${{ matrix.python_version }}
+          persist-credentials: false
+          fetch-depth: 0
 
-      - name: Install dependencies
+      # ansible-test's change detection needs HEAD on a named branch (the PR
+      # checkout is detached) and the base branch as a local branch (origin/main
+      # is not accepted).
+      - name: Prepare branches for change detection
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
         run: |
-          python -m pip install --no-cache-dir --upgrade pip
-          pip install "git+https://github.com/ansible/ansible@${{ matrix.ansible_version }}" molecule molecule-plugins[docker] 'requests<2.32.0'
+          git branch "$BASE_REF" "origin/$BASE_REF"
+          git switch -c ci-pr-head
 
-      - name: Test with molecule
-        run: |
-          molecule --version
-          molecule test
+      - name: Run integration tests
+        uses: ansible-community/antsibull-nox@df367a3e6695b8c85222124f954bd37c27a8b396 # 1.11.1
+        env:
+          GRAFANA_VERSION: ${{ matrix.grafana_version }}
+        with:
+          sessions: ansible-test-integration-${{ matrix.ansible }}
+          extra-python-versions: "3.13"
+          change-detection: ${{ github.event_name == 'pull_request' }}
+          change-detection-base-branch: ${{ github.base_ref }}
+
+  # Stable status check name for branch protection.
+  integration-check:
+    name: integration-check
+    if: always()
+    needs:
+      - integration
+    runs-on: ubuntu-latest
+    steps:
+      - name: Decide whether the needed jobs succeeded or failed
+        uses: re-actors/alls-green@b5b5b37504aa4183270bd3d855c52a67f212be35 # v1.3.0
+        with:
+          jobs: ${{ toJSON(needs) }}

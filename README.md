@@ -157,11 +157,15 @@ Sanity and unit tests run through [antsibull-nox](https://github.com/ansible-com
 
 The `tests` directory contains configuration for running sanity and integration tests using [`ansible-test`](https://docs.ansible.com/ansible/latest/dev_guide/testing_integration.html).
 
-You can run the collection's test suites with the commands:
+The test suites run through [antsibull-nox](https://github.com/ansible-community/antsibull-nox). See the `Makefile` for the options:
 
-    ansible-test sanity --docker -v --color
-    ansible-test units --docker -v --color
-    ansible-test integration --docker -v --color
+    make sanity
+    make units
+    make integration                  # starts its own Grafana container
+    make integration CHANGED=true     # only the targets affected by changes vs. main
+    make molecule                     # needs Grafana on localhost:3000
+
+On pull requests, CI runs only the integration targets affected by the change. It runs the molecule tests in `extensions/molecule/` only when `roles/` or `extensions/molecule/` change.
 
 ## Publishing New Versions
 

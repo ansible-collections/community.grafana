@@ -5,6 +5,7 @@
 # dependencies = ["nox>=2025.02.09", "antsibull-nox"]
 # ///
 
+import json
 import os
 import shutil
 import subprocess
@@ -109,17 +110,20 @@ antsibull_nox.add_ansible_test_session(
 # existing Grafana container and starts a new one, so every run begins with an
 # empty Grafana. The container is left running afterwards for inspection.
 # GRAFANA_VERSION picks the Grafana image tag (default DEFAULT_GRAFANA_VERSION).
-# CI does not use this session: it runs Grafana as a GitHub Actions service
-# instead.
+# CI runs these sessions too (see .github/workflows/ansible-test.yml).
+#
+# There is one session per ansible-core version in .github/versions/ansible-nox.json,
+# named ansible-test-integration-<version>. Tests run on DEFAULT_PYTHON_VERSION.
 # Arguments after `--` are passed to ansible-test, for example target names.
-# The ansible-core version can be overridden with INTEGRATION_ANSIBLE and falls
-# back to DEFAULT_ANSIBLE_CORE_VERSION. Tests run on DEFAULT_PYTHON_VERSION.
+#
+# With ANTSIBULL_CHANGE_DETECTION=true, ansible-test only runs the targets
+# affected by changes compared to the base branch (ANTSIBULL_BASE_BRANCH, or
+# development_branch in antsibull-nox.toml).
 GRAFANA_VERSION = os.environ.get("GRAFANA_VERSION") or DEFAULT_GRAFANA_VERSION
 GRAFANA_CONTAINER = os.environ.get("GRAFANA_CONTAINER") or "community-grafana-test"
 GRAFANA_NETWORK = os.environ.get("GRAFANA_NETWORK") or "community-grafana-test"
-INTEGRATION_ANSIBLE_CORE_VERSION = (
-    os.environ.get("INTEGRATION_ANSIBLE") or DEFAULT_ANSIBLE_CORE_VERSION
-)
+with open(REPO_ROOT / ".github" / "versions" / "ansible-nox.json", "rb") as f:
+    INTEGRATION_ANSIBLE_CORE_VERSIONS = json.load(f)
 
 
 def _start_fresh_grafana() -> None:
@@ -171,25 +175,27 @@ def _start_fresh_grafana() -> None:
     raise RuntimeError("Grafana did not answer within 60 seconds.")
 
 
-antsibull_nox.add_ansible_test_session(
-    name="ansible-test-integration",
-    description="Run integration tests against a fresh Grafana container",
-    ansible_test_params=[
-        "integration",
-        "--color",
-        "-v",
-        "--docker",
-        "default",
-        "--docker-network",
-        GRAFANA_NETWORK,
-        "--python",
-        DEFAULT_PYTHON_VERSION,
-    ],
-    default=False,
-    ansible_core_version=INTEGRATION_ANSIBLE_CORE_VERSION,
-    handle_coverage="never",
-    callback_before=_start_fresh_grafana,
-)
+for _version in INTEGRATION_ANSIBLE_CORE_VERSIONS:
+    antsibull_nox.add_ansible_test_session(
+        name=f"ansible-test-integration-{_version}",
+        description=f"Run integration tests with ansible-core {_version} against a fresh Grafana container",
+        ansible_test_params=[
+            "integration",
+            "--color",
+            "-v",
+            "--docker",
+            "default",
+            "--docker-network",
+            GRAFANA_NETWORK,
+            "--python",
+            DEFAULT_PYTHON_VERSION,
+        ],
+        default=False,
+        ansible_core_version=_version,
+        handle_coverage="never",
+        callback_before=_start_fresh_grafana,
+        support_cd=True,
+    )
 
 
 # Allow to run the noxfile with `python noxfile.py`, `pipx run noxfile.py`, or similar.

@@ -1,0 +1,74 @@
+---
+# Molecule runs through antsibull-nox (see [sessions.molecule] in antsibull-nox.toml),
+# only when the role or the molecule scenario changes.
+#
+# A workflow skipped by `paths` reports no status, so do not make this a
+# required check in branch protection.
+name: Molecule
+
+on:
+  push:
+    branches:
+      - main
+      - stable-*
+    paths: &paths
+      - roles/**
+      - extensions/molecule/**
+      - .github/workflows/molecule.yml
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # Test versions live in .github/versions/ so check_releases.yml can bump them
+  # without editing workflow files, which GITHUB_TOKEN is not allowed to do.
+  versions:
+    runs-on: ubuntu-latest
+    outputs:
+      grafana: ${{ steps.read.outputs.grafana }}
+    steps:
+      - name: Check out version files
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/versions
+
+      - name: Read version files
+        id: read
+        run: |
+          echo "grafana=$(jq -c . .github/versions/grafana.json)" >> "$GITHUB_OUTPUT"
+
+  molecule:
+    needs: versions
+    name: Molecule (Grafana ${{ matrix.grafana_version }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PY_COLORS: 1
+      ANSIBLE_FORCE_COLOR: 1
+    strategy:
+      fail-fast: false
+      matrix:
+        grafana_version: ${{ fromJSON(needs.versions.outputs.grafana) }}
+    # The scenario converges against http://localhost:3000.
+    services:
+      grafana:
+        image: grafana/grafana:${{ matrix.grafana_version }}
+        ports: ["3000:3000"]
+    steps:
+      - name: Check out collection
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run molecule
+        uses: ansible-community/antsibull-nox@df367a3e6695b8c85222124f954bd37c27a8b396 # 1.11.1
+        with:
+          sessions: molecule

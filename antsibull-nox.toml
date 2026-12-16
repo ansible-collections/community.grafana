@@ -26,3 +26,16 @@ run_yamllint = false
 run_mypy = false
 
 [sessions.ansible_lint]
+
+# Molecule runs from extensions/molecule/ (see .github/workflows/molecule.yml).
+# It expects Grafana on http://localhost:3000.
+[sessions.molecule]
+default = false
+molecule_package = ["molecule", "molecule-plugins[docker]"]
+
+# Lets integration sessions in noxfile.py run only the targets affected by a
+# change when ANTSIBULL_CHANGE_DETECTION=true.
+[vcs]
+vcs = "git"
+development_branch = "main"
+stable_branches = ["stable-*"]
