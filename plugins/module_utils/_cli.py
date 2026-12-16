@@ -91,9 +91,9 @@ class GrafanaPluginsCli(GrafanaCliBase):
         """
         command = self.build_command_with_arguments(["ls"])
 
-        _, stdout, _ = self.module.run_command(
+        _, stdout, _ = self.module.run_command(  # pylint: disable=disallowed-name
             command, check_rc=True
-        )  # pylint: disable=disallowed-name
+        )
         plugins = {}
         for line in stdout.splitlines():
             name, sep, version = line.partition(" @ ")
@@ -119,9 +119,9 @@ class GrafanaPluginsCli(GrafanaCliBase):
         """
         command = self.build_command_with_arguments(["list-versions", plugin_name])
 
-        rc, stdout, _ = self.module.run_command(
+        rc, stdout, _ = self.module.run_command(  # pylint: disable=disallowed-name
             command, check_rc=False
-        )  # pylint: disable=disallowed-name
+        )
         if rc != 0:
             return []
 
@@ -144,9 +144,9 @@ class GrafanaPluginsCli(GrafanaCliBase):
         """
         command = self.build_command_with_arguments(["list-remote"])
 
-        _, stdout, _ = self.module.run_command(
+        _, stdout, _ = self.module.run_command(  # pylint: disable=disallowed-name
             command, check_rc=True
-        )  # pylint: disable=disallowed-name
+        )
         plugins = {}
         for line in stdout.splitlines():
             match = self._REMOTE_LINE.search(line)
