@@ -31,9 +31,9 @@ jobs:
       - name: Get the latest major releases and update repo
         run: |
           RELEASES_LIST="$(python3 hacking/find_versions.py ${{ matrix.target }})"
-          echo "$RELEASES_LIST" > .github/versions/${{ matrix.target }}.json
 
           if [[ "${{ matrix.target }}" == "grafana" ]]; then
+            echo "$RELEASES_LIST" > .github/versions/grafana.json
             sed -i "s/grafana_version:.*/grafana_version: $RELEASES_LIST/" README.md
           elif [[ "${{ matrix.target }}" == "ansible" ]]; then
             sed -i "s/ansible_version:.*/ansible_version: $RELEASES_LIST/" README.md

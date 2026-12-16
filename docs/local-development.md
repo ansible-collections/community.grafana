@@ -10,7 +10,7 @@ You need docker or podman. The commands below use `docker`; for podman, use
 `podman` instead with the same arguments.
 
 Start Grafana, using one of the versions the CI tests against (see
-`.github/workflows/ansible-test.yml`):
+`.github/versions/grafana.json`):
 
 ```console
 docker run -d --name grafana-dev -p 3001:3000 docker.io/grafana/grafana:latest
@@ -49,3 +49,15 @@ Grafana, remove the container and run it again:
 ```console
 docker rm -f grafana-dev
 ```
+
+## Running molecule
+
+`make molecule` runs the scenario in `extensions/molecule/default`. It converges
+against Grafana at http://localhost:3000, so start one on port 3000 first:
+
+```console
+docker run -d --name grafana-molecule -p 3000:3000 docker.io/grafana/grafana:latest
+```
+
+Stop any Grafana that `make integration` left running first
+(`docker rm -f community-grafana-test`), because that one also uses port 3000.
