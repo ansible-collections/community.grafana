@@ -56,13 +56,13 @@ class AnsibleReleases(GitHubReleases):
             ):
                 stable_releases[major_minor] = version_tuple
 
-        latest_3 = sorted(stable_releases.keys(), reverse=True)[:3]
-        stable_versions = [f"stable-{major}.{minor}" for major, minor in latest_3]
+        latest_4 = sorted(stable_releases.keys(), reverse=True)[:4]
+        stable_versions = [f"stable-{major}.{minor}" for major, minor in latest_4]
 
-        # devel and milestone are required in addition to the actively
+        # devel is required in addition to the actively
         # supported stable branches to comply with the Ansible Community
         # Package inclusion requirements.
-        return ["devel", "milestone"] + stable_versions
+        return ["devel"] + stable_versions
 
 
 class GrafanaReleases(GitHubReleases):
@@ -106,7 +106,6 @@ if __name__ == "__main__":
     versions = releases_handler.get_latest_versions()
     if sys.argv[1] == "ansible-nox":
         # antsibull-nox names its sessions after bare versions, e.g.
-        # ansible-test-units-2.21 rather than stable-2.21. The nox unit tests
-        # do not run against milestone; sanity.yml adds it with a matrix include.
-        versions = [v.removeprefix("stable-") for v in versions if v != "milestone"]
+        # ansible-test-units-2.21 rather than stable-2.21.
+        versions = [v.removeprefix("stable-") for v in versions]
     print(json.dumps(versions))
