@@ -6,13 +6,34 @@ on:
   pull_request:
 
 jobs:
+  # Test versions live in .github/versions/ so check_releases.yml can bump them
+  # without editing workflow files, which GITHUB_TOKEN is not allowed to do.
+  versions:
+    runs-on: ubuntu-latest
+    outputs:
+      grafana: ${{ steps.read.outputs.grafana }}
+      ansible: ${{ steps.read.outputs.ansible }}
+    steps:
+      - name: Check out version files
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/versions
+
+      - name: Read version files
+        id: read
+        run: |
+          echo "grafana=$(jq -c . .github/versions/grafana.json)" >> "$GITHUB_OUTPUT"
+          echo "ansible=$(jq -c . .github/versions/ansible.json)" >> "$GITHUB_OUTPUT"
+
   integration:
+    needs: versions
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        grafana_version: ["12.0.2", "11.6.3", "10.4.19"]
-        ansible_version: ["devel", "milestone", "stable-2.21", "stable-2.20", "stable-2.19"]
+        grafana_version: ${{ fromJSON(needs.versions.outputs.grafana) }}
+        ansible_version: ${{ fromJSON(needs.versions.outputs.ansible) }}
         python_version: ["3.13"]
     services:
       grafana:
@@ -26,6 +47,7 @@ jobs:
           testing-type: integration
 
   molecule:
+    needs: versions
     runs-on: ubuntu-latest
     env:
       PY_COLORS: 1
@@ -33,8 +55,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        grafana_version: ["12.0.2", "11.6.3", "10.4.19"]
-        ansible_version: ["devel", "milestone", "stable-2.21", "stable-2.20", "stable-2.19"]
+        grafana_version: ${{ fromJSON(needs.versions.outputs.grafana) }}
+        ansible_version: ${{ fromJSON(needs.versions.outputs.ansible) }}
         python_version: ["3.13"]
     services:
       grafana:

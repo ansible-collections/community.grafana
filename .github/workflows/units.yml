@@ -21,7 +21,26 @@ permissions:
   contents: read
 
 jobs:
+  # Test versions live in .github/versions/ so check_releases.yml can bump them
+  # without editing workflow files, which GITHUB_TOKEN is not allowed to do.
+  versions:
+    runs-on: ubuntu-latest
+    outputs:
+      ansible: ${{ steps.read.outputs.ansible }}
+    steps:
+      - name: Check out version files
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/versions
+
+      - name: Read version files
+        id: read
+        run: |
+          echo "ansible=$(jq -c . .github/versions/ansible-nox.json)" >> "$GITHUB_OUTPUT"
+
   units:
+    needs: versions
     name: Units (Ⓐ${{ matrix.ansible }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -30,7 +49,7 @@ jobs:
       fail-fast: false
       matrix:
         # Session names come from antsibull-nox.toml; list them with `nox --list`.
-        ansible: ["devel", "2.22", "2.21", "2.20", "2.19"]
+        ansible: ${{ fromJSON(needs.versions.outputs.ansible) }}
     steps:
       - name: Check out collection
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
