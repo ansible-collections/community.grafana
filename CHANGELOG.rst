@@ -4,6 +4,20 @@ Grafana Collection Release Notes
 
 .. contents:: Topics
 
+v3.0.0
+======
+
+Minor Changes
+-------------
+
+- Replace deprecated ``ansible.module_utils._text`` imports with ``ansible.module_utils.common.text.converters`` to avoid deprecation warnings in ansible-core 2.20+.
+- Replace the deprecated ``ansible.module_utils.six`` compatibility shims with their Python standard library equivalents. ``ansible.module_utils.six`` is deprecated in ansible-core 2.21 and is scheduled for removal in 2.24.
+
+Removed Features (previously deprecated)
+----------------------------------------
+
+- grafana_notification_channel - removed module
+
 v2.3.0
 ======
 

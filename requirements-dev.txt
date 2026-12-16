@@ -9,3 +9,6 @@ antsibull-nox
 
 # Python formatting (nox -e lint runs the same check in CI)
 black
+
+# Changelog generation (antsibull-changelog release)
+antsibull-changelog
