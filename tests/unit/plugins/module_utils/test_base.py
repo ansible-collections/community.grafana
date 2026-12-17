@@ -104,3 +104,14 @@ def test_clean_url(url, expected):
 )
 def test_parse_grafana_version(version, expected):
     assert base.parse_grafana_version(version) == expected
+
+
+def test_grafana_module_base():
+    class Module:
+        params = {"url": "https://grafana.example.com"}
+
+    module = Module()
+    base_module = base.GrafanaModuleBase(module)
+
+    assert base_module.module is module
+    assert base_module.params is module.params

@@ -65,3 +65,9 @@ def parse_grafana_version(version):
         "pre_release": pre_release,
         "build_meta": build_meta,
     }
+
+
+class GrafanaModuleBase:
+    def __init__(self, module):
+        self.module = module
+        self.params = module.params

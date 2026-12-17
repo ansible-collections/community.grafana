@@ -17,10 +17,6 @@
     max_concurrent_shard_requests: 42
     tls_ca_cert: /etc/ssl/certs/ca.pem
 
-- name: Show create elasticsearch datasource with legacy elasticsearch format result
-  ansible.builtin.debug:
-    var: result
-
 - name: Check create elasticsearch datasource with legacy elasticsearch format
   ansible.builtin.assert:
     that:
@@ -62,10 +58,6 @@
     max_concurrent_shard_requests: 42
     tls_ca_cert: /etc/ssl/certs/ca.pem
 
-- name: Show create elasticsearch datasource with new elsaticsearch version format result
-  ansible.builtin.debug:
-    var: result
-
 - name: Check create elasticsearch datasource with new elsaticsearch version format
   ansible.builtin.assert:
     that:
@@ -90,50 +82,6 @@
       - not result.datasource.withCredentials
       - result.msg == 'Datasource datasource/elastic created'
 
-- name: Check elasticsearch datasource creation idempotency
-  register: result
-  community.grafana.grafana_datasource:
-    name: datasource/elastic
-    org_id: "1"
-    ds_type: elasticsearch
-    ds_url: https://elastic.company.com:9200
-    database: "[logstash_]YYYY.MM.DD"
-    basic_auth_user: grafana
-    basic_auth_password: "******"
-    time_field: "@timestamp"
-    time_interval: 1m
-    interval: Daily
-    es_version: 7.10+
-    max_concurrent_shard_requests: 42
-    tls_ca_cert: /etc/ssl/certs/ca.pem
-
-- name: Show elasticsearch datasource creation idempotency result
-  ansible.builtin.debug:
-    var: result
-
-- name: Verify elasticsearch datasource creation idempotency
-  ansible.builtin.assert:
-    that:
-      - not result.changed
-      - result.datasource.basicAuth
-      - result.datasource.basicAuthUser == 'grafana'
-      - result.datasource.access == 'proxy'
-      - result.datasource.database == '[logstash_]YYYY.MM.DD'
-      - not result.datasource.isDefault
-      - result.datasource.jsonData.esVersion == '7.10.0'
-      - result.datasource.jsonData.interval == 'Daily'
-      - result.datasource.jsonData.maxConcurrentShardRequests == 42
-      - result.datasource.jsonData.timeField == '@timestamp'
-      - not result.datasource.jsonData.tlsAuth
-      - result.datasource.jsonData.tlsAuthWithCACert
-      - result.datasource.name == 'datasource/elastic'
-      - result.datasource.orgId == 1
-      - ('password' not in result.datasource) or (result.datasource.password == '')
-      - result.datasource.type == 'elasticsearch'
-      - result.datasource.url == 'https://elastic.company.com:9200'
-      - result.datasource.user == ''
-      - not result.datasource.withCredentials
-
 - name: Update elasticsearch datasource creation
   register: result
   community.grafana.grafana_datasource:
@@ -150,10 +98,6 @@
     es_version: 7.10+
     max_concurrent_shard_requests: 42
     tls_ca_cert: /etc/ssl/certs/ca.pem
-
-- name: Show update elasticsearch datasource creation result
-  ansible.builtin.debug:
-    var: result
 
 - name: Check update elasticsearch datasource creation
   ansible.builtin.assert:
@@ -199,10 +143,6 @@
       nonSecureTest: nonsecure
     additional_secure_json_data:
       secureTest: secure
-
-- name: Show update elasticsearch datasource (ignoring secureJsonData) result
-  ansible.builtin.debug:
-    var: result
 
 - name: Check update elasticsearch datasource (ignoring secureJsonData)
   ansible.builtin.assert:
@@ -250,10 +190,6 @@
     additional_secure_json_data:
       secureTest: secure
 
-- name: Show update elasticsearch datasource (including secureJsonData) result
-  ansible.builtin.debug:
-    var: result
-
 - name: Check update elasticsearch datasource (including secureJsonData)
   ansible.builtin.assert:
     that:
@@ -278,48 +214,16 @@
       - not result.datasource.withCredentials
       - result.datasource.jsonData.nonSecureTest == 'nonsecure'
       - result.datasource.secureJsonFields.secureTest == true
-      - result.diff.after.secureJsonData is defined
+      # Secrets only appear in the diff by key name, never by value.
+      - "'secureTest' in result.diff.after.secureJsonFields"
+      - result.diff.after.secureJsonData is not defined
 
-- name: Delete elasticsearch legacy datasource
-  register: result
+- name: Clean up elasticsearch legacy datasource
   community.grafana.grafana_datasource:
     name: datasource/elasticLegacy
     state: absent
 
-- name: Check delete elasticsearch legacy datasource
-  ansible.builtin.assert:
-    that:
-      - result.changed
-
-- name: Delete elasticsearch legacy datasource (idempotency)
-  register: result
-  community.grafana.grafana_datasource:
-    name: datasource/elasticLegacy
-    state: absent
-
-- name: Check delete elasticsearch legacy datasource (idempotency)
-  ansible.builtin.assert:
-    that:
-      - not result.changed
-
-- name: Delete elasticsearch datasource
-  register: result
+- name: Clean up elasticsearch datasource
   community.grafana.grafana_datasource:
     name: datasource/elastic
     state: absent
-
-- name: Check delete elasticsearch datasource
-  ansible.builtin.assert:
-    that:
-      - result.changed
-
-- name: Delete elasticsearch datasource (idempotency)
-  register: result
-  community.grafana.grafana_datasource:
-    name: datasource/elastic
-    state: absent
-
-- name: Check delete elasticsearch datasource (idempotency)
-  ansible.builtin.assert:
-    that:
-      - not result.changed

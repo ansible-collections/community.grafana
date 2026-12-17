@@ -13,38 +13,11 @@
     additional_json_data:
       timescaledb: true
 
-- name: Show create postgres datasource result
-  ansible.builtin.debug:
-    var: result
-
 - name: Check create postgres datasource
   ansible.builtin.assert:
     that:
       - result.changed
       - result.msg == 'Datasource datasource-postgres created'
-
-- name: Check postgres datasource creation idempotency
-  register: result
-  community.grafana.grafana_datasource:
-    name: datasource-postgres
-    org_id: "1"
-    ds_type: postgres
-    ds_url: postgres.company.com:5432
-    database: db
-    user: postgres
-    password: iampgroot
-    sslmode: verify-full
-    additional_json_data:
-      timescaledb: true
-
-- name: Show postgres datasource creation idempotency result
-  ansible.builtin.debug:
-    var: result
-
-- name: Verify postgres datasource creation idempotency
-  ansible.builtin.assert:
-    that:
-      - not result.changed
       - result.datasource.basicAuth == false
       - result.datasource.database == 'db'
       - result.datasource.isDefault == false
@@ -59,32 +32,7 @@
       - result.datasource.user == 'postgres'
       - result.datasource.withCredentials == false
 
-- name: Delete postgres datasource
-  register: result
+- name: Clean up postgres datasource
   community.grafana.grafana_datasource:
     name: datasource-postgres
     state: absent
-
-- name: Show delete postgres datasource result
-  ansible.builtin.debug:
-    var: result
-
-- name: Check delete postgres datasource
-  ansible.builtin.assert:
-    that:
-      - result.changed
-
-- name: Delete postgres datasource
-  register: result
-  community.grafana.grafana_datasource:
-    name: datasource-postgres
-    state: absent
-
-- name: Show delete postgres datasource result
-  ansible.builtin.debug:
-    var: result
-
-- name: Check delete postgres datasource
-  ansible.builtin.assert:
-    that:
-      - not result.changed

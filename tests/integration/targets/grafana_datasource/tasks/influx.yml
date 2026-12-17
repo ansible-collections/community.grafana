@@ -10,35 +10,11 @@
     time_interval: ">10s"
     tls_ca_cert: /etc/ssl/certs/ca.pem
 
-- name: Show create influxdb datasource result
-  ansible.builtin.debug:
-    var: result
-
 - name: Check create influxdb datasource
   ansible.builtin.assert:
     that:
       - result.changed
       - result.msg == 'Datasource datasource-influxdb created'
-
-- name: Check influxdb datasource creation idempotency
-  register: result
-  community.grafana.grafana_datasource:
-    name: datasource-influxdb
-    org_id: "1"
-    ds_type: influxdb
-    ds_url: https://influx.company.com:8086
-    database: telegraf
-    time_interval: ">10s"
-    tls_ca_cert: /etc/ssl/certs/ca.pem
-
-- name: Show influxdb datasource creation idempotency result
-  ansible.builtin.debug:
-    var: result
-
-- name: Verify influxdb datasource creation idempotency
-  ansible.builtin.assert:
-    that:
-      - not result.changed
       - result.datasource.basicAuth == false
       - result.datasource.access == 'proxy'
       - result.datasource.database == 'telegraf'
@@ -54,32 +30,7 @@
       - result.datasource.user == ''
       - result.datasource.withCredentials == false
 
-- name: Delete influxdb datasource
-  register: result
+- name: Clean up influxdb datasource
   community.grafana.grafana_datasource:
     name: datasource-influxdb
     state: absent
-
-- name: Show delete influxdb datasource result
-  ansible.builtin.debug:
-    var: result
-
-- name: Check delete influxdb datasource
-  ansible.builtin.assert:
-    that:
-      - result.changed
-
-- name: Delete influxdb datasource (idempotency)
-  register: result
-  community.grafana.grafana_datasource:
-    name: datasource-influxdb
-    state: absent
-
-- name: Show delete influxdb datasource (idempotency) result
-  ansible.builtin.debug:
-    var: result
-
-- name: Check delete influxdb datasource (idempotency)
-  ansible.builtin.assert:
-    that:
-      - not result.changed

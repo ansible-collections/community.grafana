@@ -9,10 +9,6 @@
     zabbix_user: grafana
     zabbix_password: "******"
 
-- name: Show create zabbix datasource result
-  ansible.builtin.debug:
-    var: result
-
 - name: Check create zabbix datasource
   ansible.builtin.assert:
     that:
@@ -28,34 +24,6 @@
       - not result.datasource.withCredentials
       - result.msg == 'Datasource datasource-zabbix created'
 
-- name: Create zabbix datasource (idempotency)
-  register: result
-  community.grafana.grafana_datasource:
-    name: datasource-zabbix
-    org_id: "1"
-    ds_type: alexanderzobnin-zabbix-datasource
-    ds_url: https://zabbix.company.com
-    zabbix_user: grafana
-    zabbix_password: "******"
-
-- name: Show create zabbix datasource (idempotency) result
-  ansible.builtin.debug:
-    var: result
-
-- name: Check create zabbix datasource (idempotency)
-  ansible.builtin.assert:
-    that:
-      - not result.changed
-      - not result.datasource.isDefault
-      - result.datasource.jsonData.username == 'grafana'
-      - result.datasource.name == 'datasource-zabbix'
-      - result.datasource.orgId == 1
-      - ('password' not in result.datasource) or (result.datasource.password == '')
-      - result.datasource.type == 'alexanderzobnin-zabbix-datasource'
-      - result.datasource.url == 'https://zabbix.company.com'
-      - result.datasource.user == ''
-      - not result.datasource.withCredentials
-
 - name: Update zabbix datasource
   register: result
   community.grafana.grafana_datasource:
@@ -65,10 +33,6 @@
     ds_url: https://zabbix.example.com
     zabbix_user: grafana
     zabbix_password: "******"
-
-- name: Show update zabbix datasource result
-  ansible.builtin.debug:
-    var: result
 
 - name: Check update zabbix datasource
   ansible.builtin.assert:
@@ -85,24 +49,7 @@
       - not result.datasource.withCredentials
       - result.msg == 'Datasource datasource-zabbix updated'
 
-- name: Delete zabbix datasource
-  register: result
+- name: Clean up zabbix datasource
   community.grafana.grafana_datasource:
     name: datasource-zabbix
     state: absent
-
-- name: Check delete zabbix datasource
-  ansible.builtin.assert:
-    that:
-      - result.changed
-
-- name: Delete zabbix datasource (idempotency)
-  register: result
-  community.grafana.grafana_datasource:
-    name: datasource-zabbix
-    state: absent
-
-- name: Check delete zabbix datasource (idempotency)
-  ansible.builtin.assert:
-    that:
-      - not result.changed

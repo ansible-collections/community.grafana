@@ -12,10 +12,6 @@
     aws_secret_key: mel10n
     aws_custom_metrics_namespaces: n1,n2
 
-- name: Show create cloudwatch datasource result
-  ansible.builtin.debug:
-    var: result
-
 - name: Check create cloudwatch datasource
   ansible.builtin.assert:
     that:
@@ -38,71 +34,7 @@
       - result.datasource.user == ''
       - result.datasource.withCredentials == false
 
-- name: Check cloudwatch datasource creation idempotency
-  register: result
-  community.grafana.grafana_datasource:
-    name: datasource-cloudwatch
-    org_id: "1"
-    ds_type: cloudwatch
-    ds_url: http://monitoring.us-west-1.amazonaws.com
-    aws_auth_type: keys
-    aws_default_region: us-west-1
-    aws_access_key: speakFriendAndEnter
-    aws_secret_key: mel10n
-    aws_custom_metrics_namespaces: n1,n2
-
-- name: Show cloudwatch datasource creation idempotency result
-  ansible.builtin.debug:
-    var: result
-
-- name: Verify cloudwatch datasource creation idempotency
-  ansible.builtin.assert:
-    that:
-      - not result.changed
-      - result.datasource.access == 'proxy'
-      - result.datasource.basicAuth == false
-      - result.datasource.database == ''
-      - result.datasource.isDefault == false
-      - result.datasource.jsonData.authType == 'keys'
-      - result.datasource.jsonData.customMetricsNamespaces == 'n1,n2'
-      - result.datasource.jsonData.defaultRegion == 'us-west-1'
-      - result.datasource.jsonData.tlsAuth == false
-      - result.datasource.jsonData.tlsAuthWithCACert == false
-      - result.datasource.name == 'datasource-cloudwatch'
-      - result.datasource.orgId == 1
-      - ('password' not in result.datasource) or (result.datasource.password == '')
-      - result.datasource.type == 'cloudwatch'
-      - result.datasource.url == 'http://monitoring.us-west-1.amazonaws.com'
-      - result.datasource.user == ''
-      - result.datasource.withCredentials == false
-
-- name: Delete cloudwatch datasource
-  register: result
+- name: Clean up cloudwatch datasource
   community.grafana.grafana_datasource:
     name: datasource-cloudwatch
     state: absent
-
-- name: Show delete cloudwatch datasource result
-  ansible.builtin.debug:
-    var: result
-
-- name: Check delete cloudwatch datasource
-  ansible.builtin.assert:
-    that:
-      - result.changed
-      - result.msg == 'Datasource datasource-cloudwatch deleted.'
-
-- name: Delete cloudwatch datasource (idempotency)
-  register: result
-  community.grafana.grafana_datasource:
-    name: datasource-cloudwatch
-    state: absent
-
-- name: Show delete cloudwatch datasource (idempotency) result
-  ansible.builtin.debug:
-    var: result
-
-- name: Check delete cloudwatch datasource (idempotency)
-  ansible.builtin.assert:
-    that:
-      - not result.changed

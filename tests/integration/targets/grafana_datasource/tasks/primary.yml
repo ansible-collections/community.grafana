@@ -1,0 +1,729 @@
+---
+# Tests for the main (non-deprecated) options of grafana_datasource. Each create,
+# update and delete step runs in check mode, for real, and again to check
+# idempotency.
+- name: Test the main options of grafana_datasource
+  block:
+    ###########################################################################
+    # Create
+    ###########################################################################
+    - name: Create datasource - check mode
+      register: create_check
+      check_mode: true
+      community.grafana.grafana_datasource: &create_args
+        name: datasource-primary
+        ds_type: prometheus
+        ds_url: http://prometheus.company.com:9090
+        access: proxy
+        user: prom-user
+        basic_auth: true
+        basic_auth_user: grafana
+        with_credentials: false
+        is_default: false
+        json_data:
+          timeInterval: 30s
+          httpMethod: POST
+          httpHeaderName1: X-Custom-Header
+        secure_json_data:
+          basicAuthPassword: basic-auth-secret
+          httpHeaderValue1: header-secret
+
+    - name: Look up datasource after check mode create
+      register: create_check_info
+      community.grafana.grafana_datasource_info:
+        name: datasource-primary
+
+    - name: Create datasource
+      register: create
+      community.grafana.grafana_datasource: *create_args
+
+    - name: Create datasource - idempotency
+      register: create_idem
+      community.grafana.grafana_datasource: *create_args
+
+    - name: Check create datasource
+      ansible.builtin.assert:
+        that:
+          - create_check is changed
+          - create_check.msg == 'Datasource datasource-primary created'
+          - create_check.datasource.name == 'datasource-primary'
+          - create_check.datasource.url == 'http://prometheus.company.com:9090'
+          - create_check.datasource.secureJsonData.basicAuthPassword == 'SENSITIVE'
+          - "'id' not in create_check.datasource"
+          - create_check.diff.before is none
+          - create_check.diff.after.name == 'datasource-primary'
+          - create_check_info.datasources | length == 0
+
+          - create is changed
+          - create.msg == 'Datasource datasource-primary created'
+          - create.datasource.name == 'datasource-primary'
+          - create.datasource.type == 'prometheus'
+          - create.datasource.url == 'http://prometheus.company.com:9090'
+          - create.datasource.access == 'proxy'
+          - create.datasource.database == ''
+          - create.datasource.user == 'prom-user'
+          - create.datasource.basicAuth == true
+          - create.datasource.basicAuthUser == 'grafana'
+          - create.datasource.withCredentials == false
+          # The first datasource of an org is made default by Grafana; the module resets it.
+          - create.datasource.isDefault == false
+          - create.datasource.orgId == 1
+          - create.datasource.uid is string
+          - create.datasource.uid | length > 0
+          - create.datasource.jsonData.timeInterval == '30s'
+          - create.datasource.jsonData.httpMethod == 'POST'
+          - create.datasource.jsonData.httpHeaderName1 == 'X-Custom-Header'
+          - create.datasource.secureJsonFields.basicAuthPassword == true
+          - create.datasource.secureJsonFields.httpHeaderValue1 == true
+          - create.diff.before is none
+          - create.diff.after.secureJsonFields == ['basicAuthPassword', 'httpHeaderValue1']
+          - (create | to_json) is not search('basic-auth-secret')
+          - (create | to_json) is not search('header-secret')
+
+          - create_idem is not changed
+          - create_idem.msg == 'Datasource datasource-primary unchanged'
+          - create_idem.datasource.uid == create.datasource.uid
+          - create_idem.datasource.version == create.datasource.version
+
+    ###########################################################################
+    # Update top-level fields
+    ###########################################################################
+    - name: Update datasource fields - check mode
+      register: update_check
+      check_mode: true
+      community.grafana.grafana_datasource: &update_args
+        name: datasource-primary
+        ds_type: prometheus
+        ds_url: http://prometheus-new.company.com:9090
+        access: proxy
+        user: prom-user-new
+        basic_auth: true
+        basic_auth_user: grafana-new
+        with_credentials: true
+        is_default: false
+        json_data:
+          timeInterval: 30s
+          httpMethod: POST
+          httpHeaderName1: X-Custom-Header
+        secure_json_data:
+          basicAuthPassword: basic-auth-secret
+          httpHeaderValue1: header-secret
+
+    - name: Look up datasource after check mode update
+      register: update_check_info
+      community.grafana.grafana_datasource_info:
+        name: datasource-primary
+
+    - name: Update datasource fields
+      register: update
+      community.grafana.grafana_datasource: *update_args
+
+    - name: Update datasource fields - idempotency
+      register: update_idem
+      community.grafana.grafana_datasource: *update_args
+
+    - name: Check update datasource fields
+      ansible.builtin.assert:
+        that:
+          - update_check is changed
+          - update_check.msg == 'Datasource datasource-primary updated'
+          - update_check.datasource.url == 'http://prometheus-new.company.com:9090'
+          - update_check.diff.before.url == 'http://prometheus.company.com:9090'
+          - update_check.diff.after.url == 'http://prometheus-new.company.com:9090'
+          - update_check_info.datasources[0].url == 'http://prometheus.company.com:9090'
+          - update_check_info.datasources[0].user == 'prom-user'
+          - update_check_info.datasources[0].version == create.datasource.version
+
+          - update is changed
+          - update.msg == 'Datasource datasource-primary updated'
+          - update.datasource.uid == create.datasource.uid
+          - update.datasource.url == 'http://prometheus-new.company.com:9090'
+          - update.datasource.user == 'prom-user-new'
+          - update.datasource.basicAuth == true
+          - update.datasource.basicAuthUser == 'grafana-new'
+          - update.datasource.withCredentials == true
+          - update.datasource.isDefault == false
+          - update.datasource.version > create.datasource.version
+          - update.diff.before.basicAuthUser == 'grafana'
+          - update.diff.after.basicAuthUser == 'grafana-new'
+          - update.diff.before.withCredentials == false
+          - update.diff.after.withCredentials == true
+
+          - update_idem is not changed
+          - update_idem.msg == 'Datasource datasource-primary unchanged'
+          - update_idem.datasource.version == update.datasource.version
+
+    ###########################################################################
+    # json_data is merged key by key, and options without a default
+    # (ds_url, basic_auth, basic_auth_user) keep their value when left out.
+    ###########################################################################
+    - name: Merge json_data - check mode
+      register: merge_check
+      check_mode: true
+      community.grafana.grafana_datasource: &merge_args
+        name: datasource-primary
+        ds_type: prometheus
+        access: proxy
+        user: prom-user-new
+        with_credentials: true
+        json_data:
+          timeInterval: 1m
+          queryTimeout: 60s
+
+    - name: Look up datasource after check mode json_data merge
+      register: merge_check_info
+      community.grafana.grafana_datasource_info:
+        name: datasource-primary
+
+    - name: Merge json_data
+      register: merge
+      community.grafana.grafana_datasource: *merge_args
+
+    - name: Merge json_data - idempotency
+      register: merge_idem
+      community.grafana.grafana_datasource: *merge_args
+
+    - name: Leave out json_data and options without a default
+      register: merge_omit
+      community.grafana.grafana_datasource:
+        name: datasource-primary
+        ds_type: prometheus
+        access: proxy
+        user: prom-user-new
+        with_credentials: true
+
+    - name: Check merge json_data
+      ansible.builtin.assert:
+        that:
+          - merge_check is changed
+          - merge_check.diff.before.jsonData.timeInterval == '30s'
+          - merge_check.diff.after.jsonData.timeInterval == '1m'
+          - merge_check.diff.after.jsonData.queryTimeout == '60s'
+          - merge_check.diff.after.jsonData.httpMethod == 'POST'
+          - merge_check_info.datasources[0].jsonData.timeInterval == '30s'
+          - "'queryTimeout' not in merge_check_info.datasources[0].jsonData"
+
+          - merge is changed
+          - merge.datasource.jsonData.timeInterval == '1m'
+          - merge.datasource.jsonData.queryTimeout == '60s'
+          - merge.datasource.jsonData.httpMethod == 'POST'
+          - merge.datasource.jsonData.httpHeaderName1 == 'X-Custom-Header'
+          - merge.datasource.url == 'http://prometheus-new.company.com:9090'
+          - merge.datasource.basicAuth == true
+          - merge.datasource.basicAuthUser == 'grafana-new'
+          - merge.datasource.secureJsonFields.basicAuthPassword == true
+          - merge.datasource.secureJsonFields.httpHeaderValue1 == true
+
+          - merge_idem is not changed
+
+          - merge_omit is not changed
+          - merge_omit.msg == 'Datasource datasource-primary unchanged'
+          - merge_omit.datasource.jsonData.timeInterval == '1m'
+          - merge_omit.datasource.jsonData.queryTimeout == '60s'
+          - merge_omit.datasource.url == 'http://prometheus-new.company.com:9090'
+          - merge_omit.datasource.basicAuthUser == 'grafana-new'
+
+    ###########################################################################
+    # Options with a default (access, user, database, with_credentials,
+    # is_default) are reset when left out.
+    ###########################################################################
+    - name: Reset options with a default - check mode
+      register: reset_check
+      check_mode: true
+      community.grafana.grafana_datasource: &reset_args
+        name: datasource-primary
+        ds_type: prometheus
+
+    - name: Reset options with a default
+      register: reset
+      community.grafana.grafana_datasource: *reset_args
+
+    - name: Reset options with a default - idempotency
+      register: reset_idem
+      community.grafana.grafana_datasource: *reset_args
+
+    - name: Check reset options with a default
+      ansible.builtin.assert:
+        that:
+          - reset_check is changed
+          - reset_check.diff.before.user == 'prom-user-new'
+          - reset_check.diff.after.user == ''
+
+          - reset is changed
+          - reset.datasource.user == ''
+          - reset.datasource.withCredentials == false
+          - reset.datasource.access == 'proxy'
+          - reset.datasource.database == ''
+          - reset.datasource.url == 'http://prometheus-new.company.com:9090'
+          - reset.datasource.basicAuthUser == 'grafana-new'
+          - reset.datasource.jsonData.queryTimeout == '60s'
+
+          - reset_idem is not changed
+
+    ###########################################################################
+    # secure_json_data
+    ###########################################################################
+    - name: Change a secret that is already set, without enforce_secure_data - check mode
+      register: secret_existing_check
+      check_mode: true
+      community.grafana.grafana_datasource: &secret_existing_args
+        name: datasource-primary
+        ds_type: prometheus
+        secure_json_data:
+          httpHeaderValue1: changed-header-secret
+
+    - name: Change a secret that is already set, without enforce_secure_data
+      register: secret_existing
+      community.grafana.grafana_datasource: *secret_existing_args
+
+    - name: Add a new secret - check mode
+      register: secret_new_check
+      check_mode: true
+      community.grafana.grafana_datasource: &secret_new_args
+        name: datasource-primary
+        ds_type: prometheus
+        json_data:
+          httpHeaderName2: X-Other-Header
+        secure_json_data:
+          httpHeaderValue1: changed-header-secret
+          httpHeaderValue2: new-header-secret
+
+    - name: Look up datasource after check mode secret add
+      register: secret_new_check_info
+      community.grafana.grafana_datasource_info:
+        name: datasource-primary
+
+    - name: Add a new secret
+      register: secret_new
+      community.grafana.grafana_datasource: *secret_new_args
+
+    - name: Add a new secret - idempotency
+      register: secret_new_idem
+      community.grafana.grafana_datasource: *secret_new_args
+
+    - name: Check secure_json_data without enforce_secure_data
+      ansible.builtin.assert:
+        that:
+          - secret_existing_check is not changed
+          - secret_existing is not changed
+          - secret_existing.msg == 'Datasource datasource-primary unchanged'
+
+          - secret_new_check is changed
+          - "'httpHeaderValue2' in secret_new_check.diff.after.secureJsonFields"
+          - "'httpHeaderValue2' not in secret_new_check.diff.before.secureJsonFields"
+          - "'httpHeaderValue2' not in (secret_new_check_info.datasources[0].secureJsonFields | default({}))"
+
+          - secret_new is changed
+          - secret_new.datasource.secureJsonFields.httpHeaderValue2 == true
+          - secret_new.datasource.secureJsonFields.httpHeaderValue1 == true
+          - secret_new.datasource.secureJsonFields.basicAuthPassword == true
+          - secret_new.datasource.jsonData.httpHeaderName2 == 'X-Other-Header'
+          - (secret_new | to_json) is not search('new-header-secret')
+          - (secret_new | to_json) is not search('changed-header-secret')
+
+          - secret_new_idem is not changed
+
+    - name: Update secrets with enforce_secure_data - check mode
+      register: secret_enforce_check
+      check_mode: true
+      community.grafana.grafana_datasource: &secret_enforce_args
+        name: datasource-primary
+        ds_type: prometheus
+        enforce_secure_data: true
+        secure_json_data:
+          httpHeaderValue1: enforced-header-secret
+
+    - name: Update secrets with enforce_secure_data
+      register: secret_enforce
+      community.grafana.grafana_datasource: *secret_enforce_args
+
+    - name: Update secrets with enforce_secure_data again
+      register: secret_enforce_again
+      community.grafana.grafana_datasource: *secret_enforce_args
+
+    - name: Check secure_json_data with enforce_secure_data
+      ansible.builtin.assert:
+        that:
+          - secret_enforce_check is changed
+          # Secrets cannot be compared, so enforce_secure_data always reports a change.
+          - secret_enforce is changed
+          - secret_enforce_again is changed
+          - secret_enforce.datasource.version > secret_new.datasource.version
+          - secret_enforce.datasource.secureJsonFields.httpHeaderValue1 == true
+          - secret_enforce.datasource.secureJsonFields.httpHeaderValue2 == true
+          - (secret_enforce | to_json) is not search('enforced-header-secret')
+
+    ###########################################################################
+    # is_default
+    ###########################################################################
+    - name: Create a default datasource - check mode
+      register: default_check
+      check_mode: true
+      community.grafana.grafana_datasource: &default_args
+        name: datasource-primary-default
+        ds_type: prometheus
+        ds_url: http://prometheus-default.company.com:9090
+        is_default: true
+
+    - name: Create a default datasource
+      register: default
+      community.grafana.grafana_datasource: *default_args
+
+    - name: Create a default datasource - idempotency
+      register: default_idem
+      community.grafana.grafana_datasource: *default_args
+
+    - name: Make datasource-primary the default
+      register: default_switch
+      community.grafana.grafana_datasource: &default_switch_args
+        name: datasource-primary
+        ds_type: prometheus
+        is_default: true
+
+    - name: Make datasource-primary the default - idempotency
+      register: default_switch_idem
+      community.grafana.grafana_datasource: *default_switch_args
+
+    - name: Look up the previous default datasource
+      register: default_previous_info
+      community.grafana.grafana_datasource_info:
+        name: datasource-primary-default
+
+    - name: Unset default on datasource-primary
+      register: default_unset
+      community.grafana.grafana_datasource:
+        name: datasource-primary
+        ds_type: prometheus
+        is_default: false
+
+    - name: Check is_default
+      ansible.builtin.assert:
+        that:
+          - default_check is changed
+          - default_check.datasource.isDefault == true
+          - default is changed
+          - default.datasource.isDefault == true
+          - default_idem is not changed
+          - default_switch is changed
+          - default_switch.datasource.isDefault == true
+          - default_switch_idem is not changed
+          - default_previous_info.datasources[0].isDefault == false
+          - default_unset is changed
+          - default_unset.datasource.isDefault == false
+
+    ###########################################################################
+    # Renamed datasource types
+    ###########################################################################
+    - name: Create postgres datasource with the new type name
+      register: postgres
+      community.grafana.grafana_datasource:
+        name: datasource-primary-postgres
+        ds_type: grafana-postgresql-datasource
+        ds_url: postgres.company.com:5432
+        user: postgres
+        json_data:
+          database: db
+          sslmode: disable
+
+    - name: Use the old postgres type name - check mode
+      register: postgres_old_check
+      check_mode: true
+      community.grafana.grafana_datasource: &postgres_old_args
+        name: datasource-primary-postgres
+        ds_type: postgres
+        ds_url: postgres.company.com:5432
+        user: postgres
+        json_data:
+          database: db
+          sslmode: disable
+
+    - name: Use the old postgres type name
+      register: postgres_old
+      community.grafana.grafana_datasource: *postgres_old_args
+
+    - name: Check renamed datasource types
+      ansible.builtin.assert:
+        that:
+          - postgres is changed
+          - postgres.datasource.type == 'grafana-postgresql-datasource'
+          - postgres.datasource.jsonData.database == 'db'
+          - postgres_old_check is not changed
+          - postgres_old is not changed
+          - postgres_old.datasource.type == 'grafana-postgresql-datasource'
+
+    ###########################################################################
+    # Delete
+    ###########################################################################
+    - name: Delete datasource - check mode
+      register: delete_check
+      check_mode: true
+      community.grafana.grafana_datasource: &delete_args
+        name: datasource-primary
+        state: absent
+
+    - name: Look up datasource after check mode delete
+      register: delete_check_info
+      community.grafana.grafana_datasource_info:
+        name: datasource-primary
+
+    - name: Delete datasource
+      register: delete
+      community.grafana.grafana_datasource: *delete_args
+
+    - name: Delete datasource - idempotency
+      register: delete_idem
+      community.grafana.grafana_datasource: *delete_args
+
+    - name: Look up datasource after delete
+      register: delete_info
+      community.grafana.grafana_datasource_info:
+        name: datasource-primary
+
+    - name: Check delete datasource
+      ansible.builtin.assert:
+        that:
+          - delete_check is changed
+          - delete_check.msg == 'Datasource datasource-primary deleted.'
+          - delete_check.datasource is none
+          - delete_check.diff.after is none
+          - delete_check_info.datasources | length == 1
+
+          - delete is changed
+          - delete.msg == 'Datasource datasource-primary deleted.'
+          - delete.datasource is none
+          - delete.diff.before.name == 'datasource-primary'
+          - delete.diff.after is none
+          - delete_info.datasources | length == 0
+
+          - delete_idem is not changed
+          - delete_idem.msg == 'Datasource datasource-primary does not exist.'
+          - delete_idem.datasource is none
+
+    ###########################################################################
+    # Errors
+    ###########################################################################
+    - name: Create datasource without ds_type (expect failure)
+      register: error_no_type
+      ignore_errors: true
+      community.grafana.grafana_datasource:
+        name: datasource-primary
+
+    - name: Set both org_id and org_name (expect failure)
+      register: error_org
+      ignore_errors: true
+      community.grafana.grafana_datasource:
+        name: datasource-primary
+        ds_type: prometheus
+        org_id: 1
+        org_name: Main Org.
+
+    - name: Use an organization that does not exist (expect failure)
+      register: error_org_missing
+      ignore_errors: true
+      community.grafana.grafana_datasource:
+        name: datasource-primary
+        ds_type: prometheus
+        org_name: organization-that-does-not-exist
+
+    - name: Use a wrong password (expect failure)
+      register: error_auth
+      ignore_errors: true
+      community.grafana.grafana_datasource:
+        name: datasource-primary
+        ds_type: prometheus
+        grafana_password: wrong-password
+
+    - name: Check errors
+      ansible.builtin.assert:
+        that:
+          - error_no_type is failed
+          - error_no_type is not changed
+          - "error_no_type.msg == 'state is present but all of the following are missing: ds_type'"
+          - error_org is failed
+          - "error_org.msg == 'parameters are mutually exclusive: org_id|org_name'"
+          - error_org_missing is failed
+          - error_org_missing.msg == 'Unable to find an organization with the name organization-that-does-not-exist'
+          - error_auth is failed
+          - error_auth.status == 401
+          - error_auth.msg is search('Unauthorized')
+
+    ###########################################################################
+    # uid. Changing the uid of an existing datasource is not supported: Grafana
+    # 13 cannot do it, and earlier versions do not agree on how. A datasource
+    # found by its uid can still be renamed.
+    ###########################################################################
+    - name: Create datasource with uid
+      register: uid_create
+      community.grafana.grafana_datasource: &uid_with_args
+        name: datasource-with-uid
+        uid: uid1
+        ds_type: prometheus
+        ds_url: https://prometheus.company.com:8086
+
+    - name: Create datasource without uid
+      register: uid_create_without
+      community.grafana.grafana_datasource: &uid_without_args
+        name: datasource-without-uid
+        ds_type: prometheus
+        ds_url: https://prometheus.company.com:8086
+
+    - name: Create datasource with uid - idempotency
+      register: uid_create_idem
+      community.grafana.grafana_datasource: *uid_with_args
+
+    - name: Create datasource without uid - idempotency
+      register: uid_create_without_idem
+      community.grafana.grafana_datasource: *uid_without_args
+
+    - name: Check create datasources with and without uid
+      ansible.builtin.assert:
+        that:
+          - uid_create is changed
+          - uid_create.msg == 'Datasource datasource-with-uid created'
+          - uid_create.datasource.uid == 'uid1'
+          - uid_create_without is changed
+          - uid_create_without.msg == 'Datasource datasource-without-uid created'
+          - uid_create_without.datasource.uid is string
+          - uid_create_without.datasource.uid | length > 0
+          - uid_create_idem is not changed
+          - uid_create_idem.datasource.uid == 'uid1'
+          - uid_create_without_idem is not changed
+          - uid_create_without_idem.datasource.uid == uid_create_without.datasource.uid
+
+    - name: Set uid on datasource with a generated uid - check mode (expect failure)
+      register: uid_set_check
+      check_mode: true
+      ignore_errors: true
+      community.grafana.grafana_datasource: &uid_set_args
+        name: datasource-without-uid
+        uid: uid3
+        ds_type: prometheus
+        ds_url: https://prometheus.company.com:8086
+
+    - name: Set uid on datasource with a generated uid (expect failure)
+      register: uid_set
+      ignore_errors: true
+      community.grafana.grafana_datasource: *uid_set_args
+
+    - name: Change uid of datasource (expect failure)
+      register: uid_change
+      ignore_errors: true
+      community.grafana.grafana_datasource:
+        name: datasource-with-uid
+        uid: uid2
+        ds_type: prometheus
+        ds_url: https://prometheus.company.com:8086
+
+    - name: Look up datasource with a generated uid after failed uid change
+      register: uid_set_info
+      community.grafana.grafana_datasource_info:
+        name: datasource-without-uid
+
+    - name: Look up datasource with uid after failed uid change
+      register: uid_change_info
+      community.grafana.grafana_datasource_info:
+        name: datasource-with-uid
+
+    - name: Look up the uid a failed uid change asked for
+      register: uid_change_new_info
+      community.grafana.grafana_datasource_info:
+        uid: uid2
+
+    - name: Check uid of an existing datasource cannot be changed
+      ansible.builtin.assert:
+        that:
+          - uid_set_check is failed
+          - uid_set_check is not changed
+          - uid_set_check.msg is search('The uid of an existing datasource cannot be changed')
+          - uid_set is failed
+          - uid_set is not changed
+          - uid_set.msg is search('has the uid ' ~ uid_create_without.datasource.uid ~ ', not uid3')
+          - uid_change is failed
+          - uid_change is not changed
+          - uid_change.msg is search('has the uid uid1, not uid2')
+          - uid_set_info.datasources[0].uid == uid_create_without.datasource.uid
+          - uid_change_info.datasources[0].uid == 'uid1'
+          - uid_change_new_info.datasources | length == 0
+
+    - name: Rename datasource found by uid - check mode
+      register: uid_rename_check
+      check_mode: true
+      community.grafana.grafana_datasource: &uid_rename_args
+        name: datasource-renamed
+        uid: uid1
+        ds_type: prometheus
+        ds_url: https://prometheus.company.com:8086
+
+    - name: Look up datasource after check mode rename
+      register: uid_rename_check_info
+      community.grafana.grafana_datasource_info:
+        uid: uid1
+
+    - name: Rename datasource found by uid
+      register: uid_rename
+      community.grafana.grafana_datasource: *uid_rename_args
+
+    - name: Rename datasource found by uid - idempotency
+      register: uid_rename_idem
+      community.grafana.grafana_datasource: *uid_rename_args
+
+    - name: Check rename datasource found by uid
+      ansible.builtin.assert:
+        that:
+          - uid_rename_check is changed
+          - uid_rename_check.diff.before.name == 'datasource-with-uid'
+          - uid_rename_check.diff.after.name == 'datasource-renamed'
+          - uid_rename_check_info.datasources[0].name == 'datasource-with-uid'
+          - uid_rename is changed
+          - uid_rename.datasource.name == 'datasource-renamed'
+          - uid_rename.datasource.uid == 'uid1'
+          - uid_rename_idem is not changed
+
+    - name: Delete datasource by uid only - check mode
+      register: uid_delete_check
+      check_mode: true
+      community.grafana.grafana_datasource: &uid_delete_args
+        uid: uid1
+        state: absent
+
+    - name: Delete datasource by uid only
+      register: uid_delete
+      community.grafana.grafana_datasource: *uid_delete_args
+
+    - name: Delete datasource by uid only - idempotency
+      register: uid_delete_idem
+      community.grafana.grafana_datasource: *uid_delete_args
+
+    - name: Look up datasource after delete by uid
+      register: uid_delete_info
+      community.grafana.grafana_datasource_info:
+        uid: uid1
+
+    - name: Delete datasource-without-uid
+      register: uid_delete_without
+      community.grafana.grafana_datasource:
+        name: datasource-without-uid
+        state: absent
+
+    - name: Check delete datasources with uid
+      ansible.builtin.assert:
+        that:
+          - uid_delete_check is changed
+          - uid_delete is changed
+          - uid_delete.diff.before.uid == 'uid1'
+          - uid_delete_idem is not changed
+          - uid_delete_info.datasources | length == 0
+          - uid_delete_without is changed
+
+  always:
+    - name: Clean up primary flow datasources
+      community.grafana.grafana_datasource:
+        name: "{{ item }}"
+        state: absent
+      loop:
+        - datasource-primary
+        - datasource-primary-default
+        - datasource-primary-postgres
+        - datasource-with-uid
+        - datasource-renamed
+        - datasource-without-uid

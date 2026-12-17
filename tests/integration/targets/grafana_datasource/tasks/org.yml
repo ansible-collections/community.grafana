@@ -1,0 +1,139 @@
+---
+# Manage a datasource in a second organization, by org_name and by org_id.
+- name: Create organization for datasource tests
+  register: test_org
+  community.grafana.grafana_organization:
+    name: datasource-test-org
+    state: present
+
+- name: Test datasources in a second organization
+  block:
+    - name: Create datasource in second org by org_name - check mode
+      register: org_create_check
+      check_mode: true
+      community.grafana.grafana_datasource: &org_create_args
+        name: datasource-org
+        org_name: datasource-test-org
+        ds_type: prometheus
+        ds_url: http://prometheus-org.company.com:9090
+        is_default: false
+        json_data:
+          timeInterval: 30s
+
+    - name: Look up datasource in second org after check mode create
+      register: org_create_check_info
+      community.grafana.grafana_datasource_info:
+        name: datasource-org
+        org_name: datasource-test-org
+
+    - name: Create datasource in second org by org_name
+      register: org_create
+      community.grafana.grafana_datasource: *org_create_args
+
+    - name: Create datasource in second org by org_name - idempotency
+      register: org_create_idem
+      community.grafana.grafana_datasource: *org_create_args
+
+    - name: Create datasource in second org by org_id - idempotency
+      register: org_create_idem_id
+      community.grafana.grafana_datasource:
+        name: datasource-org
+        org_id: "{{ test_org.org.id }}"
+        ds_type: prometheus
+        ds_url: http://prometheus-org.company.com:9090
+        is_default: false
+        json_data:
+          timeInterval: 30s
+
+    - name: Check create datasource in second org
+      ansible.builtin.assert:
+        that:
+          - org_create_check is changed
+          - org_create_check_info.datasources | length == 0
+
+          - org_create is changed
+          - org_create.msg == 'Datasource datasource-org created'
+          - org_create.datasource.orgId == test_org.org.id
+          # The first datasource of an org is made default by Grafana; the module resets it.
+          - org_create.datasource.isDefault == false
+          - org_create.datasource.jsonData.timeInterval == '30s'
+
+          - org_create_idem is not changed
+          - org_create_idem.datasource.uid == org_create.datasource.uid
+
+          - org_create_idem_id is not changed
+          - org_create_idem_id.datasource.uid == org_create.datasource.uid
+          - org_create_idem_id.datasource.orgId == test_org.org.id
+
+    - name: Look up datasource name in org 1
+      register: org_main_info
+      community.grafana.grafana_datasource_info:
+        name: datasource-org
+        org_id: 1
+
+    - name: Create datasource with the same name in org 1
+      register: org_main_create
+      community.grafana.grafana_datasource:
+        name: datasource-org
+        org_id: 1
+        ds_type: prometheus
+        ds_url: http://prometheus-main.company.com:9090
+
+    - name: Check datasource names do not collide across orgs
+      ansible.builtin.assert:
+        that:
+          - org_main_info.datasources | length == 0
+          - org_main_create is changed
+          - org_main_create.datasource.orgId == 1
+          - org_main_create.datasource.uid != org_create.datasource.uid
+
+    - name: Delete datasource in second org by org_name - check mode
+      register: org_delete_check
+      check_mode: true
+      community.grafana.grafana_datasource: &org_delete_args
+        name: datasource-org
+        org_name: datasource-test-org
+        state: absent
+
+    - name: Look up datasource in second org after check mode delete
+      register: org_delete_check_info
+      community.grafana.grafana_datasource_info:
+        name: datasource-org
+        org_name: datasource-test-org
+
+    - name: Delete datasource in second org by org_name
+      register: org_delete
+      community.grafana.grafana_datasource: *org_delete_args
+
+    - name: Delete datasource in second org by org_name - idempotency
+      register: org_delete_idem
+      community.grafana.grafana_datasource: *org_delete_args
+
+    - name: Look up datasource in org 1 after delete in second org
+      register: org_main_after_delete_info
+      community.grafana.grafana_datasource_info:
+        name: datasource-org
+        org_id: 1
+
+    - name: Check delete datasource in second org
+      ansible.builtin.assert:
+        that:
+          - org_delete_check is changed
+          - org_delete_check_info.datasources | length == 1
+          - org_delete is changed
+          - org_delete.diff.before.uid == org_create.datasource.uid
+          - org_delete_idem is not changed
+          - org_main_after_delete_info.datasources | length == 1
+          - org_main_after_delete_info.datasources[0].uid == org_main_create.datasource.uid
+
+  always:
+    - name: Clean up datasource in org 1
+      community.grafana.grafana_datasource:
+        name: datasource-org
+        org_id: 1
+        state: absent
+
+    - name: Delete organization for datasource tests
+      community.grafana.grafana_organization:
+        name: datasource-test-org
+        state: absent
