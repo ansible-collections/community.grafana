@@ -2,8 +2,8 @@
 # Integration tests run through antsibull-nox (see noxfile.py and antsibull-nox.toml).
 # Each session starts its own Grafana container, so no service is needed here.
 #
-# On pull requests, change detection makes ansible-test run only the targets
-# affected by the PR. Pushes, manual runs and the weekly schedule run every target.
+# On pull requests, ansible-test runs only the targets affected by the PR.
+# Pushes, manual runs and the weekly schedule run every target.
 name: CI
 
 on:
@@ -58,33 +58,46 @@ jobs:
         grafana_version: ${{ fromJSON(needs.versions.outputs.grafana) }}
         ansible: ${{ fromJSON(needs.versions.outputs.ansible) }}
     steps:
-      # Change detection diffs against the base branch, so it needs full history.
+      # Listing the PR's changes diffs against the base branch, so it needs full history.
       - name: Check out collection
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
 
-      # ansible-test's change detection needs HEAD on a named branch (the PR
-      # checkout is detached) and the base branch as a local branch (origin/main
-      # is not accepted).
-      - name: Prepare branches for change detection
+      # ansible-test maps any path it does not recognize to every target, and
+      # meta/runtime.yml is one of them. To keep a runtime.yml change from
+      # running the whole suite, list the PR's changed files ourselves, leave
+      # out the ones in EXCLUDED_PATHS, and hand the list to ansible-test with
+      # --changed-from (see ANSIBLE_TEST_CHANGED_FROM in noxfile.py). The diff
+      # matches ansible-test's own: committed changes since the fork point,
+      # with renames listed as a delete and an add. An empty list runs no
+      # targets, and ansible-test exits 0 with a warning.
+      - name: List changed files
+        id: changes
         if: github.event_name == 'pull_request'
         env:
           BASE_REF: ${{ github.base_ref }}
+          EXCLUDED_PATHS: |
+            meta/runtime.yml
         run: |
-          git branch "$BASE_REF" "origin/$BASE_REF"
-          git switch -c ci-pr-head
+          all="$RUNNER_TEMP/all-changed-files.txt"
+          changed="$RUNNER_TEMP/changed-files.txt"
+          git diff --name-only --no-renames "origin/$BASE_REF...HEAD" > "$all"
+          # grep exits 1 when it keeps no lines, which is not an error here.
+          grep -vxF -f <(printf '%s' "$EXCLUDED_PATHS") "$all" > "$changed" || [ $? -eq 1 ]
+          echo "Changed files considered for test selection:"
+          cat "$changed"
+          echo "path=$changed" >> "$GITHUB_OUTPUT"
 
       - name: Run integration tests
         uses: ansible-community/antsibull-nox@df367a3e6695b8c85222124f954bd37c27a8b396 # 1.11.1
         env:
           GRAFANA_VERSION: ${{ matrix.grafana_version }}
+          ANSIBLE_TEST_CHANGED_FROM: ${{ steps.changes.outputs.path }}
         with:
           sessions: ansible-test-integration-${{ matrix.ansible }}
           extra-python-versions: "3.13"
-          change-detection: ${{ github.event_name == 'pull_request' }}
-          change-detection-base-branch: ${{ github.base_ref }}
 
   # Stable status check name for branch protection.
   integration-check:
