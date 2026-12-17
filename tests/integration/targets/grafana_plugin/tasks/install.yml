@@ -1,0 +1,61 @@
+---
+# Grafana 11.6 and later read conf/defaults.ini from the homepath when installing.
+- name: Install with a homepath that has no Grafana config
+  community.grafana.grafana_plugin:
+    name: "{{ test_plugin }}"
+    version: "{{ test_plugin_old_version }}"
+    grafana_homepath: "{{ grafana_test_plugins_dir }}"
+  register: install_bad_home
+  ignore_errors: true
+
+- name: Check that the homepath was passed to the CLI
+  ansible.builtin.assert:
+    that:
+      - install_bad_home is ansible.builtin.failed
+      - "'Could not find config defaults' in install_bad_home.stdout"
+  when: grafana_cli_version is version('11.6.0', '>=')
+
+- name: Install a pinned plugin version - check mode
+  community.grafana.grafana_plugin:
+    name: "{{ test_plugin }}"
+    version: "{{ test_plugin_old_version }}"
+  check_mode: true
+  register: install_check
+
+- name: Gather plugins after check mode install
+  community.grafana.grafana_plugin_info:
+    names: ["{{ test_plugin }}"]
+    collect_available_versions: false
+  register: install_check_info
+
+- name: Install a pinned plugin version
+  community.grafana.grafana_plugin:
+    name: "{{ test_plugin }}"
+    version: "{{ test_plugin_old_version }}"
+  register: install
+
+- name: Gather plugins after install
+  community.grafana.grafana_plugin_info:
+    names: ["{{ test_plugin }}"]
+    collect_available_versions: false
+  register: install_info
+
+- name: Install a pinned plugin version - idempotency
+  community.grafana.grafana_plugin:
+    name: "{{ test_plugin }}"
+    version: "{{ test_plugin_old_version }}"
+  register: install_idemp
+
+- name: Check installs
+  ansible.builtin.assert:
+    that:
+      - install_check is ansible.builtin.changed
+      - install_check.version == test_plugin_old_version
+      - install_check.diff.before.version is none
+      - install_check.diff.after.version == test_plugin_old_version
+      - install_check_info.local_plugins == {}
+      - install is ansible.builtin.changed
+      - install.version == test_plugin_old_version
+      - install_info.local_plugins[test_plugin].installed_version == test_plugin_old_version
+      - install_idemp is not ansible.builtin.changed
+      - install_idemp.version == test_plugin_old_version

@@ -1,0 +1,70 @@
+---
+# The grafana_plugin modules run the Grafana CLI on the test host, which the
+# ansible-test containers do not have. Download the Grafana release tarball and
+# extract the grafana binary and its default config into a temporary directory.
+# The modules call the binary directly, without a grafana-cli wrapper, so the
+# tests also cover passing grafana_homepath.
+# Sets grafana_cli_bin_dir (to prepend to PATH), grafana_cli_home_dir and
+# grafana_test_plugins_dir.
+- name: Gather architecture and environment facts
+  ansible.builtin.setup:
+    gather_subset:
+      - "!all"
+      - "!min"
+      - architecture
+      - env
+
+- name: Map the host architecture to the Grafana release name
+  ansible.builtin.set_fact:
+    grafana_cli_arch: "{{ arch_map[ansible_facts.architecture] }}"
+  vars:
+    arch_map:
+      x86_64: amd64
+      aarch64: arm64
+
+- name: Create a temporary working directory
+  ansible.builtin.tempfile:
+    state: directory
+    suffix: grafana_plugin
+  register: grafana_cli_tmp
+
+- name: Set the CLI and plugins directory paths
+  ansible.builtin.set_fact:
+    grafana_cli_home_dir: "{{ grafana_cli_tmp.path }}/grafana-v{{ grafana_cli_version }}"
+    grafana_cli_bin_dir: "{{ grafana_cli_tmp.path }}/grafana-v{{ grafana_cli_version }}/bin"
+    grafana_test_plugins_dir: "{{ grafana_cli_tmp.path }}/plugins"
+
+- name: Create the plugins directory
+  ansible.builtin.file:
+    path: "{{ grafana_test_plugins_dir }}"
+    state: directory
+    mode: "0755"
+
+- name: Download the Grafana release
+  ansible.builtin.get_url:
+    url: "{{ grafana_cli_download_url }}"
+    dest: "{{ grafana_cli_tmp.path }}/grafana.tar.gz"
+    mode: "0644"
+  register: grafana_cli_download
+  until: grafana_cli_download is succeeded
+  retries: 3
+  delay: 5
+
+- name: Extract the grafana binary and default config
+  ansible.builtin.unarchive:
+    src: "{{ grafana_cli_download.dest }}"
+    dest: "{{ grafana_cli_tmp.path }}"
+    remote_src: true
+    include:
+      - grafana-v{{ grafana_cli_version }}/bin/grafana
+      - grafana-v{{ grafana_cli_version }}/conf
+
+- name: Remove the downloaded tarball
+  ansible.builtin.file:
+    path: "{{ grafana_cli_download.dest }}"
+    state: absent
+
+- name: Check that the CLI runs
+  ansible.builtin.command:
+    cmd: "{{ grafana_cli_bin_dir }}/grafana cli --pluginsDir {{ grafana_test_plugins_dir }} plugins ls"
+  changed_when: false

@@ -1,0 +1,52 @@
+---
+- name: Uninstall a plugin - check mode
+  community.grafana.grafana_plugin:
+    name: "{{ test_plugin }}"
+    state: absent
+  check_mode: true
+  register: uninstall_check
+
+- name: Gather plugins after check mode uninstall
+  community.grafana.grafana_plugin_info:
+    names: ["{{ test_plugin }}"]
+    collect_available_versions: false
+  register: uninstall_check_info
+
+- name: Uninstall a plugin
+  community.grafana.grafana_plugin:
+    name: "{{ test_plugin }}"
+    state: absent
+  register: uninstall
+
+- name: Gather plugins after uninstall
+  community.grafana.grafana_plugin_info:
+    names: ["{{ test_plugin }}"]
+    collect_available_versions: false
+  register: uninstall_info
+
+- name: Uninstall a plugin - idempotency
+  community.grafana.grafana_plugin:
+    name: "{{ test_plugin }}"
+    state: absent
+  register: uninstall_idemp
+
+- name: Uninstall a plugin - idempotency in check mode
+  community.grafana.grafana_plugin:
+    name: "{{ test_plugin }}"
+    state: absent
+  check_mode: true
+  register: uninstall_idemp_check
+
+- name: Check uninstalls
+  ansible.builtin.assert:
+    that:
+      - uninstall_check is ansible.builtin.changed
+      - uninstall_check.diff.before.version == test_plugin_old_version
+      - uninstall_check.diff.after.version is none
+      - uninstall_check_info.local_plugins[test_plugin].installed_version == test_plugin_old_version
+      - uninstall is ansible.builtin.changed
+      - uninstall.diff.before.version == test_plugin_old_version
+      - uninstall.diff.after.version is none
+      - uninstall_info.local_plugins == {}
+      - uninstall_idemp is not ansible.builtin.changed
+      - uninstall_idemp_check is not ansible.builtin.changed

@@ -1,57 +1,94 @@
 #!/usr/bin/python
 # -*- coding: utf-8 -*-
 
-# Copyright: (c) 2017, Thierry Sallé (@seuf)
+# Copyright: (c) 2026, Ansible Community
 # GNU General Public License v3.0+ (see LICENSE or https://www.gnu.org/licenses/gpl-3.0.txt)
 
 from __future__ import absolute_import, division, print_function
 
-DOCUMENTATION = """module: grafana_plugin
+DOCUMENTATION = """
+module: grafana_plugin
 author:
-- Thierry Sallé (@seuf)
+  - Thierry Sallé (@seuf)
+  - Mike Morency (@mikemorency)
+
 short_description: Manage Grafana plugins via grafana-cli
 description:
-- Install and remove Grafana plugins.
-- See U(https://grafana.com/docs/plugins/installation/) for upstream documentation.
+  - Install and remove Grafana plugins.
+  - See U(https://grafana.com/docs/plugins/installation/) for upstream documentation.
+
+requirements:
+  - The grafana CLI (or legacy grafana-cli) must be installed and accessible on the Ansible host's
+    path.
+
 options:
   name:
     description:
-    - Name of the plugin.
+      - The name of the plugin to manage.
     required: true
     type: str
   version:
     description:
-    - Version of the plugin to install.
-    - Defaults to C(latest).
+      - The desired version of the plugin.
+      - If the version is greater than the installed version, the plugin is updated.
+        If the version is less than the installed version, the plugin is downgraded.
+      - If this value is undefined, it defaults to V(latest). V(latest) is resolved to the newest
+        version available in O(grafana_repo).
+      - If this value is undefined or V(latest) and O(grafana_plugin_url) is set, no version
+        comparison is done. The plugin is only installed if it is missing.
+      - If both this value and O(grafana_plugin_url) are set, this value must match the version of
+        the plugin at O(grafana_plugin_url), or the module fails after installing it.
     type: str
+  grafana_homepath:
+    description:
+      - The Grafana home directory, which holds the C(conf/defaults.ini) file. It is passed to the
+        CLI as C(--homepath).
+      - From Grafana 11.6, the CLI reads its config when installing plugins and fails if it cannot
+        find this directory.
+      - The default is the home directory used by the official deb and rpm packages and the
+        official Docker image.
+    type: path
+    default: /usr/share/grafana
   grafana_plugins_dir:
     description:
-    - Directory where the Grafana plugin will be installed.
-    - If omitted, defaults to C(/var/lib/grafana/plugins).
-    type: str
+      - The directory where the plugin should be installed.
+    type: path
+    default: /var/lib/grafana/plugins
   grafana_repo:
     description:
-    - URL to the Grafana plugin repository.
-    - 'If omitted, grafana-cli will use the default value: U(https://grafana.com/api/plugins).'
+      - The HTTPS URL to the Grafana plugin repository to use.
     type: str
+    default: https://grafana.com/api/plugins
   grafana_plugin_url:
     description:
-    - Full URL to the plugin zip file instead of downloading the file from U(https://grafana.com/api/plugins).
-    - Requires grafana 4.6.x or later.
+      - The full HTTPS URL to the plugin zip file. If set, the plugin is downloaded from this URL
+        instead of from O(grafana_repo).
+      - Requires Grafana 4.6.x or later.
     type: str
   state:
     description:
-    - Whether the plugin should be installed.
+      - Whether the plugin should be installed or uninstalled.
+      - If V(present), the plugin is installed and its version will match O(version).
+      - If V(absent), the plugin is uninstalled. O(version) is ignored.
     choices:
-    - present
-    - absent
+      - present
+      - absent
     default: present
     type: str
   validate_certs:
     description:
-    - Boolean variable to include --insecure while installing pluging
+      - If false, the C(--insecure) flag will be added to all grafana CLI commands.
+      - This option controls if HTTPS certificates are validated when downloading plugins.
     default: false
     type: bool
+
+attributes:
+  check_mode:
+    description: Can run in check_mode and return changed status prediction without modifying target.
+    support: full
+  diff_mode:
+    description: Will return details on what has changed (or possibly needs changing in check_mode), when in diff mode.
+    support: full
 """
 
 EXAMPLES = """
@@ -61,207 +98,230 @@ EXAMPLES = """
     name: grafana-piechart-panel
     version: latest
     state: present
+
+- name: Install a specific version of a plugin
+  community.grafana.grafana_plugin:
+    name: grafana-clock-panel
+    version: 2.1.3
+
+- name: Install a plugin into a custom plugins directory
+  community.grafana.grafana_plugin:
+    name: grafana-worldmap-panel
+    version: latest
+    grafana_plugins_dir: /opt/grafana/plugins
+
+- name: Install a plugin from a private plugin repository
+  community.grafana.grafana_plugin:
+    name: my-company-panel
+    version: latest
+    grafana_repo: https://plugins.example.com/api/plugins
+    validate_certs: true
+
+- name: Install a plugin from a zip file URL
+  community.grafana.grafana_plugin:
+    name: my-company-panel
+    grafana_plugin_url: https://example.com/downloads/my-company-panel-1.0.0.zip
+
+- name: Remove a plugin
+  community.grafana.grafana_plugin:
+    name: grafana-worldmap-panel
+    state: absent
 """
 
 RETURN = """
 ---
 version:
-  description: version of the installed/removed/updated plugin.
+  description:
+    - The version of the plugin after the module runs.
+    - Null if the plugin is not installed, for example when O(state=absent).
+    - In check mode, this is the version that would have been installed. This is null in check mode
+      if the plugin is installed from O(grafana_plugin_url) without O(version), because the version
+      cannot be known until the plugin is installed.
   type: str
   returned: always
+  sample: 1.6.4
+msg:
+  description:
+    - A human-readable message explaining why no change was made.
+  type: str
+  returned: when the plugin is already in the desired state
+  sample: Grafana plugin grafana-piechart-panel already installed
 """
 
-import os
+import traceback
+
 from ansible.module_utils.basic import AnsibleModule
+from ansible_collections.community.grafana.plugins.module_utils.base import (
+    GrafanaModuleBase,
+)
+from ansible_collections.community.grafana.plugins.module_utils._cli import (
+    GrafanaPluginsCli,
+)
 
 __metaclass__ = type
 
 
-class GrafanaCliException(Exception):
-    pass
+class PluginModule(GrafanaModuleBase):
+    def __init__(self, module: AnsibleModule) -> None:
+        super().__init__(module=module)
+        self.plugin_name = self.params["name"]
+        self._is_url_sourced = bool(self.params.get("grafana_plugin_url"))
+        self.cli = GrafanaPluginsCli(module=module)
+        self.desired_version = self._resolve_desired_version()
+        self.installed_version = self._resolve_installed_version()
 
+    def _resolve_desired_version(self) -> str:
+        """
+        Work out which version of the plugin should be installed.
 
-def parse_version(string):
-    name, version = string.split("@")
-    return name.strip(), version.strip()
+        If the ``version`` parameter is unset or ``latest``, the newest version in the remote
+        repository is used, unless the plugin is installed from a URL.
 
+        Returns:
+            The desired version. None if ``state`` is ``absent``, or if the plugin
+                is installed from a URL and no specific version was requested.
 
-def grafana_cli_bin(params):
-    """
-    Get the grafana-cli binary path with global options.
-    Raise a GrafanaCliException if the grafana-cli is not present or not in PATH
+        Raises:
+            SystemExit: From ``module.fail_json``, if the latest version of the plugin
+                cannot be found in the remote repository.
+        """
+        if self.params["state"] == "absent":
+            return None
 
-    :param params: ansible module params. Used to fill grafana-cli global params.
-    """
-    program = "grafana-cli"
-    grafana_cli = None
+        _v = self.params.get("version", None)
+        if _v == "latest":
+            _v = None
 
-    def is_exe(fpath):
-        return os.path.isfile(fpath) and os.access(fpath, os.X_OK)
+        if self._is_url_sourced or _v is not None:
+            return _v
 
-    fpath, fname = os.path.split(program)
-    if fpath:
-        if is_exe(program):
-            grafana_cli = program
-    else:
-        for path in os.environ["PATH"].split(os.pathsep):
-            path = path.strip('"')
-            exe_file = os.path.join(path, program)
-            if is_exe(exe_file):
-                grafana_cli = exe_file
-                break
-
-    if grafana_cli is None:
-        raise GrafanaCliException("grafana-cli binary is not present or not in PATH")
-    else:
-        if "grafana_plugin_url" in params and params["grafana_plugin_url"]:
-            grafana_cli = "{0} {1} {2}".format(
-                grafana_cli, "--pluginUrl", params["grafana_plugin_url"]
+        _v = self.cli.get_latest_plugin_version(plugin_name=self.plugin_name)
+        if _v is None:
+            self.module.fail_json(
+                msg=f"Could not determine latest version of {self.plugin_name}"
             )
-        if "grafana_plugins_dir" in params and params["grafana_plugins_dir"]:
-            grafana_cli = "{0} {1} {2}".format(
-                grafana_cli, "--pluginsDir", params["grafana_plugins_dir"]
+
+        return _v
+
+    def _resolve_installed_version(self) -> str:
+        """
+        Look up the installed version of the plugin.
+
+        Returns:
+            The installed version, or None if the plugin is not installed.
+        """
+        return self.cli.get_installed_plugin_version(plugin_name=self.plugin_name)
+
+    def install_is_needed(self) -> bool:
+        """
+        Check whether the plugin needs to be installed or have its version changed.
+
+        Returns:
+            True if the plugin is missing, or if its installed version differs from the
+                desired version. False if the plugin is installed from a URL without a
+                specific version and is already installed.
+        """
+        if self.installed_version is None:
+            return True
+
+        if self._is_url_sourced and self.desired_version is None:
+            return False
+
+        if self.desired_version == self.installed_version:
+            return False
+
+        return True
+
+    def perform_install(self) -> None:
+        """
+        Install the desired version of the plugin and refresh the installed version.
+
+        Raises:
+            SystemExit: From ``module.fail_json``, if the CLI command fails, or if the
+                installed version does not match the desired version afterwards.
+        """
+        self.cli.install_plugin(
+            self.plugin_name, self.desired_version
+        )  # desired None means omit the version arg
+        self.installed_version = self._resolve_installed_version()
+        if self.desired_version and self.installed_version != self.desired_version:
+            # Note to dev, this may happen when the version in a url sourced plugin does not match the desired version
+            msg = (
+                f"The grafana plugin {self.plugin_name}'s installed version {self.installed_version} does "
+                f"not match the desired version {self.desired_version}."
             )
-        if "grafana_repo" in params and params["grafana_repo"]:
-            grafana_cli = "{0} {1} {2}".format(
-                grafana_cli, "--repo", params["grafana_repo"]
-            )
-        if "validate_certs" in params and params["validate_certs"] is False:
-            grafana_cli = "{0} {1}".format(grafana_cli, "--insecure")
+            if self._is_url_sourced:
+                msg += (
+                    " This may be because the plugin at the source URL has a different version than "
+                    "the module's version parameter."
+                )
+            self.module.fail_json(msg=msg)
 
-        return "{0} {1}".format(grafana_cli, "plugins")
+    def perform_uninstall(self) -> None:
+        """
+        Uninstall the plugin.
+
+        Raises:
+            SystemExit: From ``module.fail_json``, if the CLI command fails.
+        """
+        self.cli.uninstall_plugin(self.plugin_name)
+        self.installed_version = None
 
 
-def get_grafana_plugin_version(module, params):
+def do_present_state(module: AnsibleModule, result: dict, pm: PluginModule) -> None:
     """
-    Fetch grafana installed plugin version. Return None if plugin is not installed.
+    Make sure the plugin is installed with the desired version.
 
-    :param module: ansible module object. used to run system commands.
-    :param params: ansible module params.
+    In check mode, the result reports the change that would be made, without installing.
+
+    Args:
+        module: The module being run.
+        result: The module result. It is updated in place.
+        pm: The plugin module logic for the plugin being managed.
     """
-    grafana_cli = grafana_cli_bin(params)
-    rc, stdout, stderr = module.run_command("{0} ls".format(grafana_cli))
-    stdout_lines = stdout.split("\n")
-    for line in stdout_lines:
-        if line.find(" @ ") != -1:
-            line = line.rstrip()
-            plugin_name, plugin_version = parse_version(line)
-            if plugin_name == params["name"]:
-                return plugin_version
-    return None
+    if not pm.install_is_needed():
+        result["msg"] = f"Grafana plugin {pm.plugin_name} already installed"
+        return
+
+    result["changed"] = True
+    result["version"] = pm.desired_version
+    result["diff"] = {
+        "before": {"version": pm.installed_version},
+        "after": {"version": pm.desired_version},
+    }
+    if module.check_mode:
+        return
+
+    pm.perform_install()
+    result["diff"]["after"] = {"version": pm.installed_version}
+    result["version"] = pm.installed_version
 
 
-def get_grafana_plugin_version_latest(module, params):
+def do_absent_state(module: AnsibleModule, result: dict, pm: PluginModule) -> None:
     """
-    Fetch the latest version available from grafana-cli.
-    Return the newest version number or None not found.
+    Make sure the plugin is not installed.
 
-    :param module: ansible module object. used to run system commands.
-    :param params: ansible module params.
+    In check mode, the result reports the change that would be made, without uninstalling.
+
+    Args:
+        module: The module being run.
+        result: The module result. It is updated in place.
+        pm: The plugin module logic for the plugin being managed.
     """
-    grafana_cli = grafana_cli_bin(params)
-    rc, stdout, stderr = module.run_command(
-        "{0} list-versions {1}".format(grafana_cli, params["name"])
-    )
-    stdout_lines = stdout.split("\n")
-    if stdout_lines[0]:
-        return stdout_lines[0].rstrip()
-    return None
+    if pm.installed_version is None:
+        result["msg"] = f"Grafana plugin {pm.plugin_name} is already uninstalled."
+        return
 
+    result["changed"] = True
+    result["version"] = None
+    result["diff"] = {
+        "before": {"version": pm.installed_version},
+        "after": {"version": None},
+    }
+    if module.check_mode:
+        return
 
-def grafana_plugin(module, params):
-    """
-    Install update or remove grafana plugin
-
-    :param module: ansible module object. used to run system commands.
-    :param params: ansible module params.
-    """
-    grafana_cli = grafana_cli_bin(params)
-
-    if params["state"] == "present":
-        grafana_plugin_version = get_grafana_plugin_version(module, params)
-        if grafana_plugin_version is not None:
-            if "version" in params and params["version"]:
-                if params["version"] == grafana_plugin_version:
-                    return {
-                        "msg": "Grafana plugin already installed",
-                        "changed": False,
-                        "version": grafana_plugin_version,
-                    }
-                else:
-                    if params["version"] == "latest" or params["version"] is None:
-                        latest_version = get_grafana_plugin_version_latest(
-                            module, params
-                        )
-                        if latest_version == grafana_plugin_version:
-                            return {
-                                "msg": "Grafana plugin already installed",
-                                "changed": False,
-                                "version": grafana_plugin_version,
-                            }
-                        cmd = "{0} update {1}".format(grafana_cli, params["name"])
-                    else:
-                        cmd = "{0} install {1} {2}".format(
-                            grafana_cli, params["name"], params["version"]
-                        )
-            else:
-                return {
-                    "msg": "Grafana plugin already installed",
-                    "changed": False,
-                    "version": grafana_plugin_version,
-                }
-        else:
-            if "version" in params:
-                if params["version"] == "latest" or params["version"] is None:
-                    cmd = "{0} install {1}".format(grafana_cli, params["name"])
-                else:
-                    cmd = "{0} install {1} {2}".format(
-                        grafana_cli, params["name"], params["version"]
-                    )
-            else:
-                cmd = "{0} install {1}".format(grafana_cli, params["name"])
-    else:
-        cmd = "{0} uninstall {1}".format(grafana_cli, params["name"])
-
-    rc, stdout, stderr = module.run_command(cmd, umask=0o0022)
-    if rc == 0:
-        stdout_lines = stdout.split("\n")
-        for line in stdout_lines:
-            if line.find(params["name"]):
-                if line.find(" @ ") != -1:
-                    line = line.rstrip()
-                    plugin_name, plugin_version = parse_version(line)
-                else:
-                    plugin_version = None
-
-                if params["state"] == "present":
-                    return {
-                        "msg": "Grafana plugin {0} installed : {1}".format(
-                            params["name"], cmd
-                        ),
-                        "changed": True,
-                        "version": plugin_version,
-                    }
-                else:
-                    return {
-                        "msg": "Grafana plugin {0} uninstalled : {1}".format(
-                            params["name"], cmd
-                        ),
-                        "changed": True,
-                    }
-    else:
-        if params["state"] == "absent" and stdout.find("plugin does not exist"):
-            return {
-                "msg": "Grafana plugin {0} already uninstalled : {1}".format(
-                    params["name"], cmd
-                ),
-                "changed": False,
-            }
-        raise GrafanaCliException(
-            "'{0}' execution returned an error : [{1}] {2} {3}".format(
-                cmd, rc, stdout, stderr
-            )
-        )
+    pm.perform_uninstall()
 
 
 def main():
@@ -269,23 +329,36 @@ def main():
         argument_spec=dict(
             name=dict(required=True, type="str"),
             version=dict(type="str"),
-            grafana_plugins_dir=dict(type="str"),
-            grafana_repo=dict(type="str"),
+            grafana_homepath=dict(type="path", default="/usr/share/grafana"),
+            grafana_plugins_dir=dict(type="path", default="/var/lib/grafana/plugins"),
+            grafana_repo=dict(type="str", default="https://grafana.com/api/plugins"),
             grafana_plugin_url=dict(type="str"),
             validate_certs=dict(type="bool", default=False),
             state=dict(choices=["present", "absent"], default="present"),
         ),
-        supports_check_mode=False,
+        supports_check_mode=True,
     )
 
+    # big try/except wrapper since we are using the CLI almost immediately
     try:
-        result = grafana_plugin(module, module.params)
-    except GrafanaCliException as e:
-        module.fail_json(failed=True, msg="{0}".format(e))
-    except Exception as e:
-        module.fail_json(failed=True, msg="{0} : {1} ".format(type(e), e))
+        pm = PluginModule(module)
+        result = {
+            "changed": False,
+            "version": pm.installed_version,
+        }
 
-    module.exit_json(failed=False, **result)
+        if module.params["state"] == "present":
+            do_present_state(module, result, pm)
+        elif module.params["state"] == "absent":
+            do_absent_state(module, result, pm)
+
+    except Exception as e:
+        module.fail_json(
+            msg=f"Unexpected error: {type(e).__name__}: {e}",
+            exception=traceback.format_exc(),
+        )
+
+    module.exit_json(**result)
 
 
 if __name__ == "__main__":

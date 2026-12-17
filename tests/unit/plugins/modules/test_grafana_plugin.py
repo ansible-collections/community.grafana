@@ -2,8 +2,6 @@ from __future__ import absolute_import, division, print_function
 
 __metaclass__ = type
 
-from unittest.mock import MagicMock
-
 import pytest
 
 from ansible.module_utils import basic
@@ -12,44 +10,37 @@ from ansible_collections.community.grafana.plugins.modules import grafana_plugin
 from ...common.utils import ModuleTestCase, run_module
 
 PLUGIN = "alexanderzobnin-zabbix-app"
+GRAFANA_CLI = "/usr/bin/grafana-cli"
+CLI_BASE = [
+    GRAFANA_CLI,
+    "--homepath",
+    "/usr/share/grafana",
+    "--pluginsDir",
+    "/var/lib/grafana/plugins",
+    "--repo",
+    "https://grafana.com/api/plugins",
+    "--insecure",
+    "plugins",
+]
 
-LS_OUTPUT = """installed plugins:
-alexanderzobnin-zabbix-app @ 3.10.5
-grafana-piechart-panel @ 1.6.4
 
-Restart grafana after installing plugins . <service grafana-server restart>
-"""
+def ls_output(version=None):
+    lines = ["installed plugins:", "grafana-piechart-panel @ 1.6.4"]
+    if version:
+        lines.append("%s @ %s" % (PLUGIN, version))
+    return "\n".join(lines) + "\n"
 
-LS_EMPTY_OUTPUT = """installed plugins:
-
-Restart grafana after installing plugins . <service grafana-server restart>
-"""
 
 LIST_VERSIONS_OUTPUT = "4.0.0\n3.10.5\n3.10.4\n"
 
-INSTALL_OUTPUT = """installing alexanderzobnin-zabbix-app @ 4.0.0
-from: https://grafana.com/api/plugins/alexanderzobnin-zabbix-app/versions/4.0.0/download
-into: /var/lib/grafana/plugins
-
-Installed alexanderzobnin-zabbix-app successfully
-"""
-
-UNINSTALL_OUTPUT = """Removing plugin: alexanderzobnin-zabbix-app
-
-Restart grafana after installing plugins . <service grafana-server restart>
-"""
-
-UNINSTALL_MISSING_OUTPUT = """Removing plugin: alexanderzobnin-zabbix-app
-Error: ✗ plugin does not exist
-"""
-
 
 class FakeGrafanaCli:
-    """Fake run_command that answers grafana-cli subcommands.
+    """Fake run_command that answers grafana CLI plugin subcommands.
 
-    ``outputs`` maps a subcommand (ls, install, update, uninstall,
-    list-versions) to an ``(rc, stdout, stderr)`` tuple. A subcommand without
-    an output fails the test. ``commands`` records every command line.
+    ``outputs`` maps a subcommand (ls, install, uninstall, list-versions) to an
+    ``(rc, stdout, stderr)`` tuple, or to a list of them that is answered in
+    order. A subcommand without an output fails the test. ``commands`` records
+    every command after the ``plugins`` argument.
     """
 
     def __init__(self, **outputs):
@@ -57,119 +48,28 @@ class FakeGrafanaCli:
         self.commands = []
 
     def __call__(self, cmd, **kwargs):
-        self.commands.append(cmd)
-        subcommand = cmd.split(" plugins ", 1)[1].split()[0]
-        if subcommand not in self.outputs:
-            raise AssertionError("Unexpected grafana-cli call: %s" % cmd)
-        return self.outputs[subcommand]
+        assert cmd[: len(CLI_BASE)] == CLI_BASE
+        args = cmd[len(CLI_BASE) :]
+        self.commands.append(args)
+        if args[0] not in self.outputs:
+            raise AssertionError("Unexpected grafana CLI call: %s" % cmd)
 
+        output = self.outputs[args[0]]
+        if isinstance(output, list):
+            return output.pop(0)
+        return output
 
-@pytest.fixture
-def cli_path(tmp_path, monkeypatch):
-    """Put an executable grafana-cli on an otherwise empty PATH."""
-    cli = tmp_path / "grafana-cli"
-    cli.write_text("#!/bin/sh\n")
-    cli.chmod(0o755)
-    monkeypatch.setenv("PATH", str(tmp_path))
-    return str(cli)
-
-
-class TestGrafanaCliBin:
-    def test_binary_found_on_path(self, cli_path):
-        assert grafana_plugin.grafana_cli_bin({}) == cli_path + " plugins"
-
-    def test_binary_not_found(self, tmp_path, monkeypatch):
-        monkeypatch.setenv("PATH", str(tmp_path))
-        with pytest.raises(grafana_plugin.GrafanaCliException, match="not present"):
-            grafana_plugin.grafana_cli_bin({})
-
-    def test_non_executable_is_ignored(self, tmp_path, monkeypatch):
-        (tmp_path / "grafana-cli").write_text("#!/bin/sh\n")
-        monkeypatch.setenv("PATH", str(tmp_path))
-        with pytest.raises(grafana_plugin.GrafanaCliException):
-            grafana_plugin.grafana_cli_bin({})
-
-    def test_global_options(self, cli_path):
-        params = {
-            "grafana_plugin_url": "https://plugins.example.com/zabbix.zip",
-            "grafana_plugins_dir": "/opt/grafana/plugins",
-            "grafana_repo": "https://repo.example.com",
-            "validate_certs": False,
-        }
-        assert grafana_plugin.grafana_cli_bin(params) == (
-            cli_path + " --pluginUrl https://plugins.example.com/zabbix.zip"
-            " --pluginsDir /opt/grafana/plugins"
-            " --repo https://repo.example.com --insecure plugins"
-        )
-
-    def test_unset_options_are_skipped(self, cli_path):
-        params = {
-            "grafana_plugin_url": None,
-            "grafana_plugins_dir": "",
-            "grafana_repo": None,
-            "validate_certs": True,
-        }
-        assert grafana_plugin.grafana_cli_bin(params) == cli_path + " plugins"
-
-
-class TestPluginVersions:
-    @pytest.mark.parametrize(
-        "name, expected",
-        [
-            pytest.param(PLUGIN, "3.10.5", id="first"),
-            pytest.param("grafana-piechart-panel", "1.6.4", id="second"),
-            pytest.param("grafana-clock-panel", None, id="not_installed"),
-        ],
-    )
-    def test_get_grafana_plugin_version(self, cli_path, name, expected):
-        cli = FakeGrafanaCli(ls=(0, LS_OUTPUT, ""))
-        module = MagicMock(run_command=cli)
-
-        assert (
-            grafana_plugin.get_grafana_plugin_version(module, {"name": name})
-            == expected
-        )
-        assert cli.commands == [cli_path + " plugins ls"]
-
-    def test_get_grafana_plugin_version_none_installed(self, cli_path):
-        module = MagicMock(run_command=FakeGrafanaCli(ls=(0, LS_EMPTY_OUTPUT, "")))
-        assert (
-            grafana_plugin.get_grafana_plugin_version(module, {"name": PLUGIN}) is None
-        )
-
-    @pytest.mark.parametrize(
-        "stdout, expected",
-        [
-            pytest.param(LIST_VERSIONS_OUTPUT, "4.0.0", id="newest_first"),
-            pytest.param("", None, id="no_versions"),
-        ],
-    )
-    def test_get_grafana_plugin_version_latest(self, cli_path, stdout, expected):
-        cli = FakeGrafanaCli(list_versions=(0, stdout, ""))
-        module = MagicMock(run_command=cli)
-
-        assert (
-            grafana_plugin.get_grafana_plugin_version_latest(module, {"name": PLUGIN})
-            == expected
-        )
-        assert cli.commands == [cli_path + " plugins list-versions " + PLUGIN]
-
-    def test_parse_version(self):
-        assert grafana_plugin.parse_version("my-plugin @ 1.2.3 ") == (
-            "my-plugin",
-            "1.2.3",
-        )
+    def changing_commands(self):
+        return [c for c in self.commands if c[0] in ("install", "uninstall")]
 
 
 class TestGrafanaPluginModule(ModuleTestCase):
-    """Run grafana_plugin.main() with a fake grafana-cli."""
-
-    @pytest.fixture(autouse=True)
-    def setup_cli(self, cli_path):
-        # validate_certs defaults to false, so the module always adds --insecure
-        self.cli = cli_path + " --insecure plugins"
+    """Run grafana_plugin.main() with a fake grafana CLI."""
 
     def run(self, mocker, cli, expect_success=True, **module_args):
+        mocker.patch.object(
+            basic.AnsibleModule, "get_bin_path", return_value=GRAFANA_CLI
+        )
         mocker.patch.object(basic.AnsibleModule, "run_command", side_effect=cli)
         return run_module(
             grafana_plugin.main,
@@ -177,135 +77,198 @@ class TestGrafanaPluginModule(ModuleTestCase):
             expect_success=expect_success,
         )
 
-    def test_install_when_missing(self, mocker):
+    def test_install_latest_when_missing(self, mocker):
         cli = FakeGrafanaCli(
-            ls=(0, LS_EMPTY_OUTPUT, ""), install=(0, INSTALL_OUTPUT, "")
+            ls=[(0, ls_output(), ""), (0, ls_output("4.0.0"), "")],
+            list_versions=(0, LIST_VERSIONS_OUTPUT, ""),
+            install=(0, "", ""),
         )
 
         result = self.run(mocker, cli)
 
         assert result["changed"] is True
         assert result["version"] == "4.0.0"
-        assert cli.commands == [self.cli + " ls", self.cli + " install " + PLUGIN]
+        assert result["diff"] == {
+            "before": {"version": None},
+            "after": {"version": "4.0.0"},
+        }
+        assert cli.changing_commands() == [["install", PLUGIN, "4.0.0"]]
 
     def test_install_specific_version_when_missing(self, mocker):
         cli = FakeGrafanaCli(
-            ls=(0, LS_EMPTY_OUTPUT, ""), install=(0, INSTALL_OUTPUT, "")
+            ls=[(0, ls_output(), ""), (0, ls_output("3.10.4"), "")],
+            install=(0, "", ""),
         )
 
-        result = self.run(mocker, cli, version="4.0.0")
+        result = self.run(mocker, cli, version="3.10.4")
 
         assert result["changed"] is True
-        assert cli.commands[-1] == self.cli + " install " + PLUGIN + " 4.0.0"
-
-    def test_install_latest_when_missing(self, mocker):
-        cli = FakeGrafanaCli(
-            ls=(0, LS_EMPTY_OUTPUT, ""), install=(0, INSTALL_OUTPUT, "")
-        )
-
-        self.run(mocker, cli, version="latest")
-
-        assert cli.commands[-1] == self.cli + " install " + PLUGIN
+        assert result["version"] == "3.10.4"
+        assert cli.changing_commands() == [["install", PLUGIN, "3.10.4"]]
+        assert ["list-versions", PLUGIN] not in cli.commands
 
     @pytest.mark.parametrize(
-        "version", [pytest.param(None, id="any"), pytest.param("3.10.5", id="same")]
+        "installed, desired",
+        [
+            pytest.param("3.10.5", "4.0.0", id="upgrade"),
+            pytest.param("4.0.0", "3.10.5", id="downgrade"),
+        ],
     )
-    def test_already_installed(self, mocker, version):
-        cli = FakeGrafanaCli(ls=(0, LS_OUTPUT, ""))
-
-        result = self.run(mocker, cli, version=version)
-
-        assert result["changed"] is False
-        assert result["version"] == "3.10.5"
-        assert result["msg"] == "Grafana plugin already installed"
-        assert cli.commands == [self.cli + " ls"]
-
-    def test_latest_already_installed(self, mocker):
-        cli = FakeGrafanaCli(ls=(0, LS_OUTPUT, ""), list_versions=(0, "3.10.5\n", ""))
-
-        result = self.run(mocker, cli, version="latest")
-
-        assert result["changed"] is False
-        assert cli.commands == [
-            self.cli + " ls",
-            self.cli + " list-versions " + PLUGIN,
-        ]
-
-    def test_update_to_latest(self, mocker):
+    def test_change_version(self, mocker, installed, desired):
         cli = FakeGrafanaCli(
-            ls=(0, LS_OUTPUT, ""),
+            ls=[(0, ls_output(installed), ""), (0, ls_output(desired), "")],
+            install=(0, "", ""),
+        )
+
+        result = self.run(mocker, cli, version=desired)
+
+        assert result["changed"] is True
+        assert result["version"] == desired
+        assert result["diff"] == {
+            "before": {"version": installed},
+            "after": {"version": desired},
+        }
+        assert cli.changing_commands() == [["install", PLUGIN, desired]]
+
+    def test_upgrade_to_latest(self, mocker):
+        cli = FakeGrafanaCli(
+            ls=[(0, ls_output("3.10.5"), ""), (0, ls_output("4.0.0"), "")],
             list_versions=(0, LIST_VERSIONS_OUTPUT, ""),
-            update=(0, INSTALL_OUTPUT, ""),
+            install=(0, "", ""),
         )
 
         result = self.run(mocker, cli, version="latest")
 
         assert result["changed"] is True
         assert result["version"] == "4.0.0"
-        assert cli.commands[-1] == self.cli + " update " + PLUGIN
+        assert cli.changing_commands() == [["install", PLUGIN, "4.0.0"]]
 
-    def test_change_to_specific_version(self, mocker):
-        cli = FakeGrafanaCli(ls=(0, LS_OUTPUT, ""), install=(0, INSTALL_OUTPUT, ""))
+    @pytest.mark.parametrize(
+        "version",
+        [
+            pytest.param("4.0.0", id="specific"),
+            pytest.param("latest", id="latest"),
+        ],
+    )
+    def test_already_installed(self, mocker, version):
+        cli = FakeGrafanaCli(
+            ls=(0, ls_output("4.0.0"), ""),
+            list_versions=(0, LIST_VERSIONS_OUTPUT, ""),
+        )
 
-        result = self.run(mocker, cli, version="4.0.0")
-
-        assert result["changed"] is True
-        assert cli.commands[-1] == self.cli + " install " + PLUGIN + " 4.0.0"
-
-    def test_uninstall(self, mocker):
-        cli = FakeGrafanaCli(uninstall=(0, UNINSTALL_OUTPUT, ""))
-
-        result = self.run(mocker, cli, state="absent")
-
-        assert result["changed"] is True
-        assert "uninstalled" in result["msg"]
-        assert cli.commands == [self.cli + " uninstall " + PLUGIN]
-
-    def test_uninstall_when_missing(self, mocker):
-        cli = FakeGrafanaCli(uninstall=(1, UNINSTALL_MISSING_OUTPUT, ""))
-
-        result = self.run(mocker, cli, state="absent")
+        result = self.run(mocker, cli, version=version)
 
         assert result["changed"] is False
-        assert "already uninstalled" in result["msg"]
+        assert result["version"] == "4.0.0"
+        assert result["msg"] == "Grafana plugin %s already installed" % PLUGIN
+        assert cli.changing_commands() == []
 
-    def test_install_failure(self, mocker):
+    def test_latest_version_unknown(self, mocker):
         cli = FakeGrafanaCli(
-            ls=(0, LS_EMPTY_OUTPUT, ""), install=(1, "", "plugin not found")
+            ls=(0, ls_output(), ""),
+            list_versions=(1, "", "plugin not found"),
         )
 
         result = self.run(mocker, cli, expect_success=False)
 
-        assert result["msg"] == (
-            "'%s install %s' execution returned an error : [1]  plugin not found"
-            % (self.cli, PLUGIN)
+        assert result["msg"] == "Could not determine latest version of %s" % PLUGIN
+        assert cli.changing_commands() == []
+
+    def test_install_check_mode(self, mocker):
+        cli = FakeGrafanaCli(
+            ls=(0, ls_output("3.10.5"), ""),
+            list_versions=(0, LIST_VERSIONS_OUTPUT, ""),
         )
 
+        result = self.run(mocker, cli, _ansible_check_mode=True)
+
+        assert result["changed"] is True
+        assert result["version"] == "4.0.0"
+        assert result["diff"] == {
+            "before": {"version": "3.10.5"},
+            "after": {"version": "4.0.0"},
+        }
+        assert cli.changing_commands() == []
+
+    def test_uninstall(self, mocker):
+        cli = FakeGrafanaCli(ls=(0, ls_output("4.0.0"), ""), uninstall=(0, "", ""))
+
+        result = self.run(mocker, cli, state="absent")
+
+        assert result["changed"] is True
+        assert result["diff"] == {
+            "before": {"version": "4.0.0"},
+            "after": {"version": None},
+        }
+        assert cli.changing_commands() == [["uninstall", PLUGIN]]
+
+    def test_uninstall_check_mode(self, mocker):
+        cli = FakeGrafanaCli(ls=(0, ls_output("4.0.0"), ""))
+
+        result = self.run(mocker, cli, state="absent", _ansible_check_mode=True)
+
+        assert result["changed"] is True
+        assert cli.changing_commands() == []
+
+    def test_uninstall_when_missing(self, mocker):
+        cli = FakeGrafanaCli(ls=(0, ls_output(), ""))
+
+        result = self.run(mocker, cli, state="absent")
+
+        assert result["changed"] is False
+        assert result["msg"] == "Grafana plugin %s is already uninstalled." % PLUGIN
+        assert cli.changing_commands() == []
+
+    def test_custom_cli_options(self, mocker):
+        commands = []
+
+        def run_command(cmd, **kwargs):
+            commands.append(cmd)
+            return (0, ls_output("1.0.0"), "")
+
+        mocker.patch.object(
+            basic.AnsibleModule, "get_bin_path", return_value=GRAFANA_CLI
+        )
+        mocker.patch.object(basic.AnsibleModule, "run_command", side_effect=run_command)
+
+        run_module(
+            grafana_plugin.main,
+            {
+                "name": PLUGIN,
+                "version": "1.0.0",
+                "grafana_homepath": "/opt/grafana",
+                "grafana_plugins_dir": "/opt/plugins",
+                "grafana_repo": "https://repo.example.com",
+                "grafana_plugin_url": "https://example.com/plugin.zip",
+                "validate_certs": True,
+            },
+        )
+
+        assert commands == [
+            [
+                GRAFANA_CLI,
+                "--homepath",
+                "/opt/grafana",
+                "--pluginUrl",
+                "https://example.com/plugin.zip",
+                "--pluginsDir",
+                "/opt/plugins",
+                "--repo",
+                "https://repo.example.com",
+                "plugins",
+                "ls",
+            ]
+        ]
+
     def test_unexpected_error(self, mocker):
+        mocker.patch.object(
+            basic.AnsibleModule, "get_bin_path", return_value=GRAFANA_CLI
+        )
         mocker.patch.object(
             basic.AnsibleModule, "run_command", side_effect=OSError("boom")
         )
 
         result = run_module(grafana_plugin.main, {"name": PLUGIN}, expect_success=False)
 
-        assert result["msg"] == "<class 'OSError'> : boom "
-
-    def test_cli_not_installed(self, mocker, tmp_path, monkeypatch):
-        empty = tmp_path / "empty"
-        empty.mkdir()
-        monkeypatch.setenv("PATH", str(empty))
-
-        result = run_module(grafana_plugin.main, {"name": PLUGIN}, expect_success=False)
-
-        assert result["msg"] == "grafana-cli binary is not present or not in PATH"
-
-
-def test_install_without_version_param(cli_path):
-    """Callers may leave out the version key entirely."""
-    cli = FakeGrafanaCli(ls=(0, LS_EMPTY_OUTPUT, ""), install=(0, INSTALL_OUTPUT, ""))
-    module = MagicMock(run_command=cli)
-
-    result = grafana_plugin.grafana_plugin(module, {"name": PLUGIN, "state": "present"})
-
-    assert result["changed"] is True
-    assert cli.commands[-1] == cli_path + " plugins install " + PLUGIN
+        assert result["msg"] == "Unexpected error: OSError: boom"
+        assert "OSError: boom" in result["exception"]
