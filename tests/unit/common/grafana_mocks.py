@@ -6,9 +6,14 @@ from __future__ import absolute_import, division, print_function
 
 __metaclass__ = type
 
+import io
 import json
 
+from ansible.module_utils.six.moves.urllib.error import HTTPError
 from ansible.module_utils.urls import basic_auth_header
+from ansible_collections.community.grafana.plugins.module_utils.api_clients import (
+    _client,
+)
 
 GRAFANA_URL = "https://grafana.example.com"
 GRAFANA_USER = "admin"
@@ -45,8 +50,9 @@ def json_headers(user=GRAFANA_USER, password=GRAFANA_PASSWORD):
 class MockResponse:
     """Minimal stand-in for the response object fetch_url returns."""
 
-    def __init__(self, data):
+    def __init__(self, data, status=200):
         self.data = data
+        self.status = status
 
     def read(self):
         return self.data
@@ -66,7 +72,7 @@ def mock_response(body=None, status=200, info=None):
         return (None, info_dict)
     if not isinstance(body, (str, bytes)):
         body = json.dumps(body)
-    return (MockResponse(body), info_dict)
+    return (MockResponse(body, status), info_dict)
 
 
 class Request:
@@ -126,6 +132,30 @@ class FakeGrafana:
         if not responses:
             raise AssertionError("Unexpected Grafana request: %s %s" % (method, path))
         return responses.pop(0) if len(responses) > 1 else responses[0]
+
+    def patch_client(self, mocker):
+        """Send the requests of GrafanaClient (api_clients/_client.py) here.
+
+        GrafanaClient uses ansible-core's Request instead of fetch_url, so this
+        patches Request.open. A response with a status of 400 or more is raised
+        as an HTTPError with the registered body, as urllib does.
+        """
+        mocker.patch.object(
+            _client.Request, "open", autospec=True, side_effect=self._request_open
+        )
+        return self
+
+    def _request_open(self, request, method, url, data=None, **kwargs):
+        response, info = self(
+            None, url, data=data, headers=dict(request.headers), method=method
+        )
+        status = info["status"]
+        body = response.read() if response is not None else ""
+        if status >= 400:
+            if isinstance(body, str):
+                body = body.encode("utf-8")
+            raise HTTPError(url, status, "HTTP Error %d" % status, {}, io.BytesIO(body))
+        return MockResponse(body, status)
 
     def sent(self, method, path):
         """Return the requests sent to ``method path``, oldest first."""

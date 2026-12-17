@@ -1,80 +1,32 @@
+---
 - name: Create alertmanager datasource
   register: result
-  grafana_datasource:
+  community.grafana.grafana_datasource:
     name: datasource-alertmanager
-    org_id: '1'
+    org_id: "1"
     ds_type: alertmanager
     ds_url: alertmanager.company.com:9093
     alertmanager_implementation: prometheus
     alertmanager_handle_grafana_alerts: false
-
-- name: Show create alertmanager datasource result
-  debug:
-    var: result
 
 - name: Check create alertmanager datasource
-  assert:
+  ansible.builtin.assert:
     that:
-    - result.changed
-    - "result.msg == 'Datasource datasource-alertmanager created'"
+      - result.changed
+      - result.msg == 'Datasource datasource-alertmanager created'
+      - result.datasource.basicAuth == false
+      - result.datasource.isDefault == false
+      - result.datasource.jsonData.tlsAuth == false
+      - result.datasource.jsonData.tlsAuthWithCACert == false
+      - result.datasource.jsonData.implementation == 'prometheus'
+      - result.datasource.jsonData.handleGrafanaManagedAlerts == false
+      - result.datasource.name == 'datasource-alertmanager'
+      - result.datasource.orgId == 1
+      - result.datasource.type == 'alertmanager'
+      - result.datasource.url == 'alertmanager.company.com:9093'
+      - result.datasource.withCredentials == false
 
-- name: Check alertmanager datasource creation idempotency
-  register: result
-  grafana_datasource:
-    name: datasource-alertmanager
-    org_id: '1'
-    ds_type: alertmanager
-    ds_url: alertmanager.company.com:9093
-    alertmanager_implementation: prometheus
-    alertmanager_handle_grafana_alerts: false
-
-- name: Show alertmanager datasource creation idempotency result
-  debug:
-    var: result
-
-- name: Verify alertmanager datasource creation idempotency
-  assert:
-    that:
-    - not result.changed
-    - result.datasource.basicAuth == false
-    - result.datasource.isDefault == false
-    - result.datasource.jsonData.tlsAuth == false
-    - result.datasource.jsonData.tlsAuthWithCACert == false
-    - result.datasource.jsonData.implementation == 'prometheus'
-    - result.datasource.jsonData.handleGrafanaManagedAlerts == false
-    - result.datasource.name == 'datasource-alertmanager'
-    - result.datasource.orgId == 1
-    - result.datasource.type == 'alertmanager'
-    - result.datasource.url == 'alertmanager.company.com:9093'
-    - result.datasource.withCredentials == false
-
-- name: Delete alertmanager datasource
-  register: result
-  grafana_datasource:
+- name: Clean up alertmanager datasource
+  community.grafana.grafana_datasource:
     name: datasource-alertmanager
     state: absent
-
-- name: Show delete alertmanager datasource result
-  debug:
-    var: result
-
-- name: Check delete alertmanager datasource
-  assert:
-    that:
-    - result.changed
-    - "result.msg == 'Datasource datasource-alertmanager deleted.'"
-
-- name: Delete alertmanager datasource
-  register: result
-  grafana_datasource:
-    name: datasource-alertmanager
-    state: absent
-
-- name: Show delete alertmanager datasource result
-  debug:
-    var: result
-
-- name: Check delete alertmanager datasource
-  assert:
-    that:
-    - not result.changed

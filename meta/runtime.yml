@@ -4,6 +4,7 @@ action_groups:
   grafana:
     - grafana_dashboard
     - grafana_datasource
+    - grafana_datasource_info
     - grafana_folder
     - grafana_contact_point
     - grafana_organization

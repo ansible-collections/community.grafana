@@ -5,12 +5,21 @@
       grafana_url: "{{ grafana_url }}"
       grafana_user: "{{ grafana_username }}"
       grafana_password: "{{ grafana_password }}"
+    community.grafana.grafana_datasource_info:
+      grafana_url: "{{ grafana_url }}"
+      grafana_user: "{{ grafana_username }}"
+      grafana_password: "{{ grafana_password }}"
+    community.grafana.grafana_organization:
+      grafana_url: "{{ grafana_url }}"
+      grafana_user: "{{ grafana_username }}"
+      grafana_password: "{{ grafana_password }}"
   block:
-    - name: Include datasource task files
+    # These only cover create and update with the deprecated options. Remove
+    # them together with those options in community.grafana 4.0.0.
+    - name: Include datasource type task files
       ansible.builtin.include_tasks: "{{ item }}.yml"
       loop:
         - alertmanager
-        - errors
         - elastic
         - influx
         - postgres
@@ -20,4 +29,10 @@
         - zabbix
         - redis
         - azure
-        - uid
+
+    # The main tests for the module.
+    - name: Include main task files
+      ansible.builtin.include_tasks: "{{ item }}.yml"
+      loop:
+        - org
+        - primary

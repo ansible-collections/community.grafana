@@ -8,10 +8,6 @@
     ds_url: https://redis.company.com:6379
     time_interval: 1m
 
-- name: Show create redis datasource result
-  ansible.builtin.debug:
-    var: result
-
 - name: Check create redis datasource
   ansible.builtin.assert:
     that:
@@ -24,30 +20,6 @@
       - result.datasource.url == 'https://redis.company.com:6379'
       - result.msg == 'Datasource datasource-redis created'
 
-- name: Check redis-datasource datasource creation idempotency
-  register: result
-  community.grafana.grafana_datasource:
-    name: datasource-redis
-    org_id: "1"
-    ds_type: redis-datasource
-    ds_url: https://redis.company.com:6379
-    time_interval: 1m
-
-- name: Show redis-datasource datasource creation idempotency result
-  ansible.builtin.debug:
-    var: result
-
-- name: Verify redis-datasource datasource creation idempotency
-  ansible.builtin.assert:
-    that:
-      - not result.changed
-      - result.datasource.access == 'proxy'
-      - not result.datasource.isDefault
-      - result.datasource.name == 'datasource-redis'
-      - result.datasource.orgId == 1
-      - result.datasource.type == 'redis-datasource'
-      - result.datasource.url == 'https://redis.company.com:6379'
-
 - name: Update redis-datasource datasource creation
   register: result
   community.grafana.grafana_datasource:
@@ -56,10 +28,6 @@
     ds_type: redis-datasource
     ds_url: https://redisnew.company.com:6379
     time_interval: 1m
-
-- name: Show update redis-datasource datasource creation result
-  ansible.builtin.debug:
-    var: result
 
 - name: Check update redis-datasource datasource creation
   ansible.builtin.assert:
@@ -72,24 +40,7 @@
       - result.datasource.type == 'redis-datasource'
       - result.datasource.url == 'https://redisnew.company.com:6379'
 
-- name: Delete redis-datasource datasource
-  register: result
+- name: Clean up redis datasource
   community.grafana.grafana_datasource:
     name: datasource-redis
     state: absent
-
-- name: Check delete redis-datasource datasource
-  ansible.builtin.assert:
-    that:
-      - result.changed
-
-- name: Delete redis-datasource datasource (idempotency)
-  register: result
-  community.grafana.grafana_datasource:
-    name: datasource-redis
-    state: absent
-
-- name: Check delete redis-datasource datasource (idempotency)
-  ansible.builtin.assert:
-    that:
-      - not result.changed

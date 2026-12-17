@@ -7,32 +7,11 @@
     ds_type: loki
     ds_url: https://loki.company.com:3100
 
-- name: Show create loki datasource result
-  ansible.builtin.debug:
-    var: result
-
 - name: Check create loki datasource
   ansible.builtin.assert:
     that:
       - result.changed
       - result.msg == 'Datasource datasource-loki created'
-
-- name: Check loki datasource creation idempotency
-  register: result
-  community.grafana.grafana_datasource:
-    name: datasource-loki
-    org_id: "1"
-    ds_type: loki
-    ds_url: https://loki.company.com:3100
-
-- name: Show loki datasource creation idempotency result
-  ansible.builtin.debug:
-    var: result
-
-- name: Verify loki datasource creation idempotency
-  ansible.builtin.assert:
-    that:
-      - not result.changed
       - result.datasource.basicAuth == false
       - result.datasource.access == 'proxy'
       - result.datasource.database == ''
@@ -47,33 +26,7 @@
       - result.datasource.user == ''
       - result.datasource.withCredentials == false
 
-- name: Delete loki datasource
-  register: result
+- name: Clean up loki datasource
   community.grafana.grafana_datasource:
     name: datasource-loki
     state: absent
-
-- name: Show delete loki datasource result
-  ansible.builtin.debug:
-    var: result
-
-- name: Check delete loki datasource
-  ansible.builtin.assert:
-    that:
-      - result.changed
-      - result.msg == 'Datasource datasource-loki deleted.'
-
-- name: Delete loki datasource (idempotency)
-  register: result
-  community.grafana.grafana_datasource:
-    name: datasource-loki
-    state: absent
-
-- name: Show delete loki datasource (idempotency) result
-  ansible.builtin.debug:
-    var: result
-
-- name: Check delete loki datasource (idempotency)
-  ansible.builtin.assert:
-    that:
-      - not result.changed

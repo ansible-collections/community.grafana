@@ -9,30 +9,11 @@
     tls_skip_verify: true
     validate_certs: false
 
-- name: Show create thruk datasource result
-  ansible.builtin.debug:
-    var: result
-
 - name: Check create thruk datasource
   ansible.builtin.assert:
     that:
       - result.changed
       - result.msg == 'Datasource datasource-thruk created'
-
-- name: Check thruk datasource creation idempotency
-  register: result
-  community.grafana.grafana_datasource:
-    name: datasource-thruk
-    org_id: "1"
-    ds_type: sni-thruk-datasource
-    ds_url: https://thruk.company.com/sitename/thruk
-    tls_skip_verify: true
-    validate_certs: false
-
-- name: Verify thruk datasource creation idempotency
-  ansible.builtin.assert:
-    that:
-      - not result.changed
       - result.datasource.basicAuth == false
       - result.datasource.access == 'proxy'
       - result.datasource.isDefault == false
@@ -46,28 +27,7 @@
       - result.datasource.user == ''
       - result.datasource.withCredentials == false
 
-- name: Delete thruk datasource
-  register: result
+- name: Clean up thruk datasource
   community.grafana.grafana_datasource:
     name: datasource-thruk
     state: absent
-
-- name: Show delete thruk datasource result
-  ansible.builtin.debug:
-    var: result
-
-- name: Check delete thruk datasource
-  ansible.builtin.assert:
-    that:
-      - result.changed
-
-- name: Delete thruk datasource (idempotency)
-  register: result
-  community.grafana.grafana_datasource:
-    name: datasource-thruk
-    state: absent
-
-- name: Check delete thruk datasource (idempotency)
-  ansible.builtin.assert:
-    that:
-      - not result.changed
