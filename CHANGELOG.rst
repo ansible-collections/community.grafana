@@ -4,6 +4,40 @@ Grafana Collection Release Notes
 
 .. contents:: Topics
 
+v3.1.0
+======
+
+Major Changes
+-------------
+
+- grafana_datasource - changing the ``uid`` of an existing datasource is no longer supported. Grafana 13 does not allow it, and earlier Grafana versions do not agree on how to do it. The module now fails when a datasource found by ``name`` has a different uid than ``uid``, where it previously changed the uid. To use another uid, delete the datasource and create it again. A datasource found by its ``uid`` can still be renamed with ``name``.
+- grafana_datasource - the module was refactored, and the recommended way to configure a datasource has changed. Type-specific settings should now be set in ``json_data`` and secrets in ``secure_json_data``, using the key names from the Grafana API and the datasource plugin documentation. The type-specific options that only set one of these keys, such as ``password``, are deprecated and will be removed in community.grafana 4.0.0. The aliases ``additional_json_data`` and ``additional_secure_json_data`` are also deprecated and will be removed in community.grafana 4.0.0. See the module documentation for details.
+
+Minor Changes
+-------------
+
+- grafana_datasource - ``ds_type`` now accepts any datasource type, including the plugin ID of any installed datasource plugin, such as ClickHouse, Google Cloud Monitoring, Athena, VictoriaMetrics, MSSQL or Sentry (https://github.com/ansible-collections/community.grafana/issues/114, https://github.com/ansible-collections/community.grafana/issues/159, https://github.com/ansible-collections/community.grafana/issues/173, https://github.com/ansible-collections/community.grafana/issues/407, https://github.com/ansible-collections/community.grafana/issues/440, https://github.com/ansible-collections/community.grafana/pull/307, https://github.com/ansible-collections/community.grafana/pull/427, https://github.com/ansible-collections/community.grafana/pull/441, https://github.com/ansible-collections/community.grafana/pull/449).
+- grafana_datasource - ``ds_url`` is now optional, for datasource types that do not use a URL (https://github.com/ansible-collections/community.grafana/issues/159).
+- grafana_datasource - add support for check mode (https://github.com/ansible-collections/community.grafana/issues/177).
+- grafana_datasource - improve test coverage. The integration tests now cover check mode, idempotency, secrets, organizations and errors, and unit tests cover behavior that is hard to reach against a live Grafana. The health of a datasource can be checked with the ``gather_health`` option of the new ``grafana_datasource_info`` module (https://github.com/ansible-collections/community.grafana/issues/220).
+- grafana_plugin - add support for check mode and diff mode.
+- grafana_plugin - add the ``grafana_homepath`` option, which is passed to the CLI as ``--homepath`` and defaults to ``/usr/share/grafana``.
+- grafana_plugin - fail with a clear message if the installed version does not match ``version`` after installing, for example when the plugin at ``grafana_plugin_url`` has a different version.
+
+Bugfixes
+--------
+
+- grafana_datasource - ``jsonData.serverName`` is no longer sent as ``null`` when ``tls_servername`` is not set, which broke InfluxDB datasources. A datasource that already has ``serverName`` set to ``null`` keeps it; set ``json_data`` key ``serverName`` to fix it (https://github.com/ansible-collections/community.grafana/issues/445).
+- grafana_datasource - datasource updates now work with Grafana 13. The module finds, updates and deletes datasources by uid (https://github.com/ansible-collections/community.grafana/pull/457).
+- grafana_datasource - managing a datasource in an organization other than the default one no longer reports a change on every run (https://github.com/ansible-collections/community.grafana/issues/196).
+- grafana_plugin - fall back to ``grafana cli`` when the deprecated ``grafana-cli`` binary is not available (https://github.com/ansible-collections/community.grafana/issues/452).
+- grafana_plugin - fix plugin installation failing on Grafana 11.6 and later when the CLI cannot find the Grafana home directory (https://github.com/ansible-collections/community.grafana/issues/450, https://github.com/ansible-collections/community.grafana/pull/451).
+
+New Modules
+-----------
+
+- community.grafana.grafana_datasource_info - Gather information about Grafana datasources
+
 v3.0.0
 ======
 
