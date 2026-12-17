@@ -15,7 +15,29 @@ from __future__ import absolute_import, division, print_function
 
 __metaclass__ = type
 
-from ansible.module_utils.urls import mask_url
+from urllib.parse import urlsplit, urlunsplit
+
+
+def _mask_url(url):
+    """
+    Mask the userinfo part of a URL, like ansible-core's mask_url.
+
+    Used on ansible-core versions before 2.19, which do not have mask_url.
+    Raises ValueError if the URL cannot be parsed.
+    """
+    parts = urlsplit(url)
+    if parts.username is None and parts.password is None:
+        return url
+    host = parts.netloc.rpartition("@")[2]
+    userinfo = "****:****" if parts.password is not None else "****"
+    return urlunsplit(parts._replace(netloc=f"{userinfo}@{host}"))
+
+
+try:
+    from ansible.module_utils.urls import mask_url
+except ImportError:
+    # TODO: remove this fallback when requires_ansible is raised to 2.19 or later.
+    mask_url = _mask_url
 
 SENSITIVE_VALUE = "SENSITIVE"
 

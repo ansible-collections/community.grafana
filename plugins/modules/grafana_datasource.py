@@ -1077,6 +1077,11 @@ class DatasourceModule(DeprecatedOptionsMixin, GrafanaRestModule):
             if datasource:
                 return datasource
 
+            # With state=absent, a datasource found by name that has another uid
+            # is not the one the user asked to delete.
+            if state == "absent":
+                return None
+
             if not name and state == "present":
                 self.module.fail_json(
                     msg=(
@@ -1386,7 +1391,11 @@ def do_present_state(dm, result, module):
 def do_absent_state(dm, result, module):
     result["datasource"] = None
     if not dm.datasource:
-        result["msg"] = f"Datasource {module.params['name']} does not exist."
+        uid = module.params.get("uid")
+        if uid:
+            result["msg"] = f"Datasource with uid {uid} does not exist."
+        else:
+            result["msg"] = f"Datasource {module.params['name']} does not exist."
         return
 
     result["changed"] = True

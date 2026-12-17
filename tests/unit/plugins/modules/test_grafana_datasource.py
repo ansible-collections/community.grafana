@@ -395,6 +395,18 @@ class TestDelete(ModuleTestCase):
         assert result["datasource"] is None
         assert result["msg"] == "Datasource prometheus ds does not exist."
 
+    def test_uid_not_found_does_not_delete_by_name(self, api):
+        api.route("GET", UID_PATH, status=404)
+        api.route("GET", NAME_PATH, current_datasource(uid="other"))
+
+        result = run_module(
+            grafana_datasource.main, dict(DS_ARGS, uid=DS_UID, state="absent")
+        )
+
+        assert result["changed"] is False
+        assert result["msg"] == "Datasource with uid abc123 does not exist."
+        assert api.sent("DELETE", "/api/datasources/uid/other") == []
+
 
 class TestConnection(ModuleTestCase):
     def test_basic_auth_and_org_header(self, api):

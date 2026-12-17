@@ -104,6 +104,29 @@ class TestRedactUrl:
         assert redact_url("http://a:b@[invalid") == SENSITIVE_VALUE
 
 
+class TestMaskUrlFallback:
+    """The local mask_url used on ansible-core before 2.19."""
+
+    @pytest.mark.parametrize(
+        "url, expected",
+        [
+            ("https://grafana.example.com/api", "https://grafana.example.com/api"),
+            (
+                "https://user:hunter2@db.example.com:5432/x",
+                "https://****:****@db.example.com:5432/x",
+            ),
+            ("https://user@db.example.com/x", "https://****@db.example.com/x"),
+            ("https://u:p@ss@db.example.com/x", "https://****:****@db.example.com/x"),
+        ],
+    )
+    def test_mask(self, url, expected):
+        assert _sanitize._mask_url(url) == expected
+
+    def test_unparsable_url_raises(self):
+        with pytest.raises(ValueError):
+            _sanitize._mask_url("http://a:b@[invalid")
+
+
 class TestSanitizeDatasource:
     def test_none(self):
         assert sanitize_datasource(None) is None
