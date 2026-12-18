@@ -11,6 +11,8 @@
     community.grafana.grafana_dashboard_info: *grafana_module_defaults
     community.grafana.grafana_folder: *grafana_module_defaults
     community.grafana.grafana_organization: *grafana_module_defaults
+    community.grafana.grafana_organization_user: *grafana_module_defaults
+    community.grafana.grafana_user: *grafana_module_defaults
   block:
     - name: Create a temporary directory for dashboard files
       register: dashboard_tmp
@@ -36,6 +38,7 @@
         - org
         - export
         - info
+        - permissions
         - errors
 
   always:
@@ -61,6 +64,7 @@
         - {title: dashboard-test-parent, uid: dt-parent}
         - {title: dashboard-test-sub, uid: dt-sub-top}
         - {title: dashboard-test-other, uid: dt-other}
+        - {title: dashboard-test-editor, uid: dt-editor}
 
     - name: Delete test organization
       community.grafana.grafana_organization:

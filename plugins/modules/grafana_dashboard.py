@@ -68,6 +68,9 @@ options:
               under O(parent_folder), or among the top level folders.
             - V(General) is the root folder.
             - When O(state=present), a dashboard in another folder is moved here.
+            - The folder must exist, whatever the O(state). This module manages
+              dashboards, not folders, so a folder that is not found is treated as
+              a mistake and the module fails, even when O(state=absent).
         default: General
         type: str
     parent_folder:
@@ -126,8 +129,9 @@ options:
         type: str
     overwrite:
         description:
-            - This option has no effect. The dashboard is updated whenever it differs
-              from the dashboard JSON.
+            - This option has no effect. The module is idempotent. It updates the
+              dashboard when it differs from the dashboard JSON and leaves it as it
+              is otherwise, so there is no need to ask for an overwrite.
             - Grafana still refuses an update if the dashboard changed since the
               module read it.
             - This option is deprecated and will be removed in community.grafana 4.0.0.
@@ -465,6 +469,18 @@ class DashboardModule(GrafanaRestModule):
         for field in MANAGED_FIELDS:
             model.pop(field, None)
 
+        # Not converted to text: Grafana ignores a uid that is not a string and
+        # gives the dashboard a new one, and YAML reads an unquoted 000123 as an
+        # octal number, so the converted uid would not be the one meant.
+        uid = model.get("uid")
+        if uid is not None and not isinstance(uid, str):
+            self.module.fail_json(
+                msg=(
+                    f"The dashboard JSON has a uid that is not a string: {uid!r}. "
+                    "Quote the uid in the dashboard JSON, or set the uid option."
+                )
+            )
+
         title = model.get("title")
         if not isinstance(title, str) or not title.strip():
             self.module.fail_json(
@@ -756,6 +772,9 @@ def do_export_state(dm, result, module):
     directory = os.path.dirname(os.path.abspath(path))
     try:
         fd, tmp_path = tempfile.mkstemp(dir=directory, prefix=".grafana_dashboard")
+        # Removed by fail_json if the write or the move fails. After a
+        # successful move the file is gone and there is nothing to remove.
+        module.add_cleanup_file(tmp_path)
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(new_text)
     except (IOError, OSError) as e:

@@ -1,0 +1,61 @@
+---
+major_changes:
+  - grafana_dashboard - the module was refactored. It now compares the dashboard JSON with the existing dashboard and
+    only saves it when they differ or when it should move to another folder, so ``overwrite`` is no longer needed.
+    See the module documentation for details.
+  - grafana_dashboard - Grafana versions before 5 are no longer supported. The ``slug`` option, which was only used by
+    these versions, has no effect.
+  - grafana_dashboard - when a dashboard is found by its title, the module now fails if several dashboards in the
+    folder have that title. It previously used the first one. Set ``uid`` to choose one.
+  - grafana_dashboard - ``folder`` is now looked up by uid first, wherever the folder is, and then by title among the
+    folders directly under ``parent_folder`` or among the top level folders. The module fails if no folder matches,
+    whatever the ``state``, because a folder that does not exist is assumed to be a mistake
+    (https://github.com/ansible-collections/community.grafana/pull/458).
+minor_changes:
+  - grafana_dashboard - add the ``content`` option, to pass the dashboard JSON as a dictionary or a JSON string
+    instead of a file (https://github.com/ansible-collections/community.grafana/issues/417,
+    https://github.com/ansible-collections/community.grafana/pull/426).
+  - grafana_dashboard - add the ``inputs`` option, to fill in the ``__inputs`` variables of a dashboard the way
+    Grafana's import does (https://github.com/ansible-collections/community.grafana/issues/329,
+    https://github.com/ansible-collections/community.grafana/pull/430).
+  - grafana_dashboard - add the ``title`` option, with the alias ``name``, to rename a dashboard, for example one
+    imported from grafana.com, and to find a dashboard by its title. ``state=absent`` and ``state=export`` can now
+    find the dashboard by ``title`` instead of ``uid``
+    (https://github.com/ansible-collections/community.grafana/pull/429).
+  - grafana_dashboard - return the dashboard as Grafana reports it in ``dashboard``, including its numeric ``id``,
+    which some Grafana APIs such as dashboard permissions need
+    (https://github.com/ansible-collections/community.grafana/issues/235).
+  - grafana_dashboard - add support for diff mode.
+  - grafana_dashboard - accept a Grafana resource with an ``apiVersion`` of ``dashboard.grafana.app/v0alpha1`` or
+    ``dashboard.grafana.app/v1beta1``, and use its ``spec`` as the dashboard JSON. The v2 dashboard schema is not
+    supported, and the module fails with a clear message for it
+    (https://github.com/ansible-collections/community.grafana/pull/448).
+  - grafana_dashboard, grafana_dashboard_info, grafana_datasource - add the ``timeout`` option, the number of seconds
+    to wait for each request to Grafana (https://github.com/ansible-collections/community.grafana/issues/414).
+  - grafana role - ``grafana_dashboards`` entries accept the new ``content``, ``inputs``, ``timeout`` and ``title``
+    options of the grafana_dashboard module.
+deprecated_features:
+  - grafana_dashboard - the ``overwrite`` option is deprecated and will be removed in community.grafana 4.0.0. It has
+    no effect, because the module is idempotent and updates the dashboard whenever it differs from the dashboard JSON
+    (https://github.com/ansible-collections/community.grafana/issues/196,
+    https://github.com/ansible-collections/community.grafana/issues/234).
+  - grafana_dashboard - the ``slug`` option is deprecated and will be removed in community.grafana 4.0.0. It has no
+    effect.
+  - grafana_dashboard - ``state=export`` is deprecated and will be removed in community.grafana 4.0.0. Use the new
+    grafana_dashboard_info module and ansible.builtin.copy instead.
+bugfixes:
+  - grafana_dashboard - a dashboard that has not changed is no longer reported as changed on every run, including
+    dashboards in a folder or in an organization other than the default one, and updating a dashboard no longer
+    fails without ``overwrite=true`` (https://github.com/ansible-collections/community.grafana/issues/196,
+    https://github.com/ansible-collections/community.grafana/issues/234,
+    https://github.com/ansible-collections/community.grafana/pull/168).
+  - grafana_dashboard - a dashboard JSON without a title, or in a format the module does not support, now fails with
+    a clear message instead of a ``KeyError`` on ``title`` or a traceback
+    (https://github.com/ansible-collections/community.grafana/issues/460,
+    https://github.com/ansible-collections/community.grafana/issues/297).
+  - grafana_dashboard - deleting a large dashboard no longer fails with a timeout when ``timeout`` is set high
+    enough (https://github.com/ansible-collections/community.grafana/issues/414).
+  - grafana_dashboard - a dashboard JSON with a uid that is not a string now fails with a clear message. Grafana
+    ignored such a uid and gave the dashboard a new one.
+  - grafana_dashboard - the ``uid`` sample in the return value documentation is fixed
+    (https://github.com/ansible-collections/community.grafana/issues/235).

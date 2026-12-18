@@ -28,6 +28,15 @@
       community.grafana.grafana_dashboard:
         content: "[1, 2]"
 
+    - name: Dashboard JSON with a uid that is not a string
+      register: int_uid
+      ignore_errors: true
+      community.grafana.grafana_dashboard:
+        content:
+          uid: 12345
+          title: int uid
+          panels: []
+
     - name: Dashboard file that does not exist
       register: missing_file
       ignore_errors: true
@@ -101,6 +110,9 @@
           - not_object is failed
           - not_object.msg is search('must be an object')
           - missing_file is failed
+          - int_uid is failed
+          - int_uid is not changed
+          - int_uid.msg is search('uid that is not a string')
           - missing_file.msg is search('Unable to read the dashboard file')
 
           - v2_resource is failed

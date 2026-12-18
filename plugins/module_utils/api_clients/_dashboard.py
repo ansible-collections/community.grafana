@@ -147,7 +147,17 @@ class FolderAPI:
         if is_general_folder(folder):
             return None
 
-        found = self.get_by_uid(folder)
+        # Users without folders:read on every folder, such as Editors, get 403
+        # instead of 404 for a uid that does not exist, so a title would never
+        # reach the lookup below. A 403 is treated as "not a uid". A folder the
+        # user really cannot read is not in the listing either, so it is then
+        # reported as not existing.
+        try:
+            found = self.get_by_uid(folder)
+        except GrafanaAPIError as e:
+            if e.status != 403:
+                raise
+            found = None
         if found and (not parent_uid or found.get("parentUid") == parent_uid):
             return found
 
