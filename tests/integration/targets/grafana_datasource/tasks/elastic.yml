@@ -140,9 +140,9 @@
     tls_ca_cert: /etc/ssl/certs/ca.pem
     enforce_secure_data: false
     additional_json_data:
-      nonSecureTest: nonsecure
+      nonSecureTest: plaintext
     additional_secure_json_data:
-      secureTest: secure
+      secureTest: s3cr3tvalue
 
 - name: Check update elasticsearch datasource (ignoring secureJsonData)
   ansible.builtin.assert:
@@ -166,7 +166,7 @@
       - result.datasource.url == 'https://elastic.example.com:9200'
       - result.datasource.user == ''
       - not result.datasource.withCredentials
-      - result.datasource.jsonData.nonSecureTest == 'nonsecure'
+      - result.datasource.jsonData.nonSecureTest == 'plaintext'
 
 - name: Update elasticsearch datasource (including secureJsonData)
   register: result
@@ -186,9 +186,9 @@
     tls_ca_cert: /etc/ssl/certs/ca.pem
     enforce_secure_data: true
     additional_json_data:
-      nonSecureTest: nonsecure
+      nonSecureTest: plaintext
     additional_secure_json_data:
-      secureTest: secure
+      secureTest: s3cr3tvalue
 
 - name: Check update elasticsearch datasource (including secureJsonData)
   ansible.builtin.assert:
@@ -212,7 +212,7 @@
       - result.datasource.url == 'https://elastic.example.com:9200'
       - result.datasource.user == ''
       - not result.datasource.withCredentials
-      - result.datasource.jsonData.nonSecureTest == 'nonsecure'
+      - result.datasource.jsonData.nonSecureTest == 'plaintext'
       - result.datasource.secureJsonFields.secureTest == true
       # Secrets only appear in the diff by key name, never by value.
       - "'secureTest' in result.diff.after.secureJsonFields"
