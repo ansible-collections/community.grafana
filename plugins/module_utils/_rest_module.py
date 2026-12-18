@@ -47,8 +47,15 @@ class GrafanaRestModule(GrafanaModuleBase):
         # Modules that do not use the RestApiClient options have no timeout
         # option, and keep the client default.
         extra = {}
-        if self.params.get("timeout"):
-            extra["timeout"] = self.params["timeout"]
+        timeout = self.params.get("timeout")
+        if timeout is not None:
+            # urllib treats 0 as a non-blocking socket, so every request would
+            # fail with an unclear error.
+            if timeout < 1:
+                self.module.fail_json(
+                    msg=f"timeout must be at least 1 second, not {timeout}"
+                )
+            extra["timeout"] = timeout
         self.client = GrafanaClient(
             url=self.params["url"],
             api_key=self.params.get("grafana_api_key"),

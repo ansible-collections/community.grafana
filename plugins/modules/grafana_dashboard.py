@@ -52,6 +52,10 @@ options:
               which renames the dashboard.
             - Used to find the dashboard when no uid is known. The title must match
               exactly, and only dashboards directly in O(folder) are searched.
+            - To rename a dashboard, it must be found by its uid, from O(uid) or from
+              the C(uid) field of the dashboard JSON. Without a uid, the dashboard
+              is looked up by its new title, which does not match, so a second
+              dashboard is created and the old one is left as it is.
             - Grafana allows several dashboards with the same title in one folder.
               If more than one matches, the module fails; set O(uid) instead.
         aliases: [ name ]

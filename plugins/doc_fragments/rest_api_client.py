@@ -65,6 +65,7 @@ options:
         description:
             - The number of seconds to wait for each request to Grafana.
             - Some requests, such as deleting a large dashboard, can take longer than the default.
+            - Must be at least V(1).
         type: int
         default: 10
         version_added: 3.1.0

@@ -73,11 +73,18 @@
         grafana_url: http://127.0.0.1:1
         content: {uid: unreachable, title: unreachable}
 
+    - name: Timeout below one second
+      register: zero_timeout
+      ignore_errors: true
+      community.grafana.grafana_dashboard:
+        timeout: 0
+        content: {uid: zero-timeout, title: zero timeout}
+
     - name: Look up dashboards after errors
       register: errors_info
       community.grafana.grafana_dashboard_info:
         uid: "{{ item }}"
-      loop: [no-title, v2-dashboard]
+      loop: [no-title, v2-dashboard, zero-timeout]
 
     - name: Check errors
       ansible.builtin.assert:
@@ -108,6 +115,9 @@
 
           - unreachable is failed
           - unreachable.msg is search('Failed to connect to Grafana')
+
+          - zero_timeout is failed
+          - zero_timeout.msg is search('timeout must be at least 1 second')
 
           - errors_info.results | map(attribute='dashboards') | flatten == []
 
