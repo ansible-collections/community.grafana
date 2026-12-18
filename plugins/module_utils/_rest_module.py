@@ -44,6 +44,11 @@ class GrafanaRestModule(GrafanaModuleBase):
 
     def __init__(self, module):
         super().__init__(module)
+        # Modules that do not use the RestApiClient options have no timeout
+        # option, and keep the client default.
+        extra = {}
+        if self.params.get("timeout"):
+            extra["timeout"] = self.params["timeout"]
         self.client = GrafanaClient(
             url=self.params["url"],
             api_key=self.params.get("grafana_api_key"),
@@ -53,6 +58,7 @@ class GrafanaRestModule(GrafanaModuleBase):
             use_proxy=self.params.get("use_proxy", True),
             client_cert=self.params.get("client_cert"),
             client_key=self.params.get("client_key"),
+            **extra,
         )
 
         self.org_id = None

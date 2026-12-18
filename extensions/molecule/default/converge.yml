@@ -43,7 +43,6 @@
     grafana_dashboards:
       - folder: my_service
         path: test_dashboard.json
-        overwrite: true
 
     grafana_silences:
       - comment: molecule test

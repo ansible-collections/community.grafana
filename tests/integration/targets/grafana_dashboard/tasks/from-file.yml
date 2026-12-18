@@ -1,0 +1,266 @@
+---
+# Create, update, rename and delete a dashboard from a JSON file. The file has
+# a uid, so the dashboard is found by uid.
+- name: Test a dashboard from a file
+  vars:
+    file_path: "{{ dashboard_tmp.path }}/dashboard.json"
+    updated_file_path: "{{ dashboard_tmp.path }}/dashboard-updated.json"
+  block:
+    ###########################################################################
+    # Create
+    ###########################################################################
+    - name: Create dashboard from file - check mode
+      register: create_check
+      check_mode: true
+      diff: true
+      community.grafana.grafana_dashboard: &create_args
+        path: "{{ file_path }}"
+        commit_message: Created by Ansible
+
+    - name: Look up dashboard after check mode create
+      register: create_check_info
+      community.grafana.grafana_dashboard_info:
+        uid: 9ZlJIhhWk
+
+    - name: Create dashboard from file
+      register: create
+      community.grafana.grafana_dashboard: *create_args
+
+    - name: Create dashboard from file - idempotency
+      register: create_idem
+      community.grafana.grafana_dashboard: *create_args
+
+    - name: Create dashboard from file - check mode idempotency
+      register: create_idem_check
+      check_mode: true
+      community.grafana.grafana_dashboard: *create_args
+
+    - name: Check create dashboard from file
+      ansible.builtin.assert:
+        that:
+          - create_check is changed
+          - create_check.msg == 'Dashboard test created'
+          - create_check.uid == '9ZlJIhhWk'
+          - create_check.dashboard.title == 'test'
+          - create_check.dashboard.folderUid is none
+          - create_check.dashboard.folderTitle == 'General'
+          - create_check.diff.before is none
+          - create_check.diff.after.folderUid == ''
+          - create_check.diff.after.dashboard.title == 'test'
+          - create_check.diff.after.dashboard.uid == '9ZlJIhhWk'
+          # Grafana manages id and version, so they are not compared.
+          - "'id' not in create_check.diff.after.dashboard"
+          - "'version' not in create_check.diff.after.dashboard"
+          - create_check_info.dashboards | length == 0
+
+          - create is changed
+          - create.msg == 'Dashboard test created'
+          - create.uid == '9ZlJIhhWk'
+          - create.dashboard.uid == '9ZlJIhhWk'
+          - create.dashboard.id is integer
+          - create.dashboard.title == 'test'
+          - create.dashboard.version == 1
+          - create.dashboard.url == '/d/9ZlJIhhWk/test'
+          - create.dashboard.folderUid is none
+          - create.dashboard.folderTitle == 'General'
+          - create.dashboard.provisioned == false
+          - create.dashboard.tags == []
+          - create.dashboard.model.title == 'test'
+          - create.dashboard.model.schemaVersion == 18
+          - create.dashboard.model.panels | length == 1
+          - create.dashboard.model.id == create.dashboard.id
+          - create.diff.before is none
+
+          - create_idem is not changed
+          - create_idem.msg == 'Dashboard test unchanged'
+          - create_idem.uid == '9ZlJIhhWk'
+          - create_idem.dashboard.version == 1
+          - create_idem.dashboard.id == create.dashboard.id
+          - create_idem.diff is not defined
+
+          - create_idem_check is not changed
+          - create_idem_check.msg == 'Dashboard test unchanged'
+
+    - name: Pass the deprecated overwrite and slug options
+      register: deprecated_options
+      community.grafana.grafana_dashboard:
+        <<: *create_args
+        overwrite: false
+        slug: test
+
+    # ansible-test turns off deprecation warnings, so they are not checked.
+    - name: Check the deprecated options have no effect
+      ansible.builtin.assert:
+        that:
+          - deprecated_options is not changed
+
+    ###########################################################################
+    # Update the content
+    ###########################################################################
+    - name: Write an updated dashboard file
+      ansible.builtin.copy:
+        content: "{{ lookup('ansible.builtin.file', file_path) | from_json | combine({'tags': ['integration']}) | to_nice_json }}"
+        dest: "{{ updated_file_path }}"
+        mode: "0644"
+
+    - name: Update dashboard from file - check mode
+      register: update_check
+      check_mode: true
+      diff: true
+      community.grafana.grafana_dashboard: &update_args
+        path: "{{ updated_file_path }}"
+        commit_message: Updated by Ansible
+
+    - name: Look up dashboard after check mode update
+      register: update_check_info
+      community.grafana.grafana_dashboard_info:
+        uid: 9ZlJIhhWk
+
+    - name: Update dashboard from file
+      register: update
+      community.grafana.grafana_dashboard: *update_args
+
+    - name: Update dashboard from file - idempotency
+      register: update_idem
+      community.grafana.grafana_dashboard: *update_args
+
+    - name: Update dashboard from file - check mode idempotency
+      register: update_idem_check
+      check_mode: true
+      community.grafana.grafana_dashboard: *update_args
+
+    - name: Check update dashboard from file
+      ansible.builtin.assert:
+        that:
+          - update_check is changed
+          - update_check.msg == 'Dashboard test updated'
+          - update_check.dashboard.version == 2
+          - update_check.dashboard.tags == ['integration']
+          - update_check.diff.before.dashboard.tags == []
+          - update_check.diff.after.dashboard.tags == ['integration']
+          - update_check.diff.before.folderUid == ''
+          - update_check.diff.after.folderUid == ''
+          - update_check_info.dashboards[0].version == 1
+          - update_check_info.dashboards[0].tags == []
+
+          - update is changed
+          - update.msg == 'Dashboard test updated'
+          - update.uid == '9ZlJIhhWk'
+          - update.dashboard.id == create.dashboard.id
+          - update.dashboard.version == 2
+          - update.dashboard.tags == ['integration']
+          - update.dashboard.model.tags == ['integration']
+          - update.diff.before.dashboard.tags == []
+          - update.diff.after.dashboard.tags == ['integration']
+
+          - update_idem is not changed
+          - update_idem.msg == 'Dashboard test unchanged'
+          - update_idem.dashboard.version == 2
+
+          - update_idem_check is not changed
+
+    ###########################################################################
+    # Rename with the title option
+    ###########################################################################
+    - name: Rename dashboard - check mode
+      register: rename_check
+      check_mode: true
+      diff: true
+      community.grafana.grafana_dashboard: &rename_args
+        path: "{{ updated_file_path }}"
+        title: test renamed
+
+    - name: Look up dashboard after check mode rename
+      register: rename_check_info
+      community.grafana.grafana_dashboard_info:
+        uid: 9ZlJIhhWk
+
+    - name: Rename dashboard
+      register: rename
+      community.grafana.grafana_dashboard: *rename_args
+
+    - name: Rename dashboard - idempotency
+      register: rename_idem
+      community.grafana.grafana_dashboard: *rename_args
+
+    - name: Rename dashboard - check mode idempotency
+      register: rename_idem_check
+      check_mode: true
+      community.grafana.grafana_dashboard: *rename_args
+
+    - name: Check rename dashboard
+      ansible.builtin.assert:
+        that:
+          - rename_check is changed
+          - rename_check.msg == 'Dashboard test renamed updated'
+          - rename_check.diff.before.dashboard.title == 'test'
+          - rename_check.diff.after.dashboard.title == 'test renamed'
+          - rename_check_info.dashboards[0].title == 'test'
+
+          - rename is changed
+          - rename.uid == '9ZlJIhhWk'
+          - rename.dashboard.title == 'test renamed'
+          - rename.dashboard.url == '/d/9ZlJIhhWk/test-renamed'
+          - rename.dashboard.version == 3
+
+          - rename_idem is not changed
+          - rename_idem.msg == 'Dashboard test renamed unchanged'
+
+          - rename_idem_check is not changed
+
+    ###########################################################################
+    # Delete, found by title
+    ###########################################################################
+    - name: Delete dashboard by title - check mode
+      register: delete_title_check
+      check_mode: true
+      diff: true
+      community.grafana.grafana_dashboard: &delete_title_args
+        state: absent
+        title: test renamed
+
+    - name: Look up dashboard after check mode delete by title
+      register: delete_title_check_info
+      community.grafana.grafana_dashboard_info:
+        uid: 9ZlJIhhWk
+
+    - name: Delete dashboard by title
+      register: delete_title
+      community.grafana.grafana_dashboard: *delete_title_args
+
+    - name: Delete dashboard by title - idempotency
+      register: delete_title_idem
+      community.grafana.grafana_dashboard: *delete_title_args
+
+    - name: Delete dashboard by title - check mode idempotency
+      register: delete_title_idem_check
+      check_mode: true
+      community.grafana.grafana_dashboard: *delete_title_args
+
+    - name: Look up dashboard after delete by title
+      register: delete_title_info
+      community.grafana.grafana_dashboard_info:
+        uid: 9ZlJIhhWk
+
+    - name: Check delete dashboard by title
+      ansible.builtin.assert:
+        that:
+          - delete_title_check is changed
+          - delete_title_check.msg == 'Dashboard test renamed deleted'
+          - delete_title_check.uid == '9ZlJIhhWk'
+          - delete_title_check.diff.before.dashboard.title == 'test renamed'
+          - delete_title_check.diff.after is none
+          - delete_title_check_info.dashboards | length == 1
+
+          - delete_title is changed
+          - delete_title.msg == 'Dashboard test renamed deleted'
+          - delete_title.uid == '9ZlJIhhWk'
+          - delete_title.dashboard is none
+
+          - delete_title_idem is not changed
+          - delete_title_idem.msg == 'Dashboard test renamed does not exist.'
+
+          - delete_title_idem_check is not changed
+          - delete_title_idem_check.msg == 'Dashboard test renamed does not exist.'
+
+          - delete_title_info.dashboards | length == 0

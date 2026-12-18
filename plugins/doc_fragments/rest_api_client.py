@@ -61,4 +61,11 @@ options:
             - PEM formatted file that contains your private key to be used for SSL client authentication.
             - If O(client_cert) contains both the certificate and key, this option is not required.
         type: path
+    timeout:
+        description:
+            - The number of seconds to wait for each request to Grafana.
+            - Some requests, such as deleting a large dashboard, can take longer than the default.
+        type: int
+        default: 10
+        version_added: 3.1.0
 """

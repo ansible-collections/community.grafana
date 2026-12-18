@@ -1,0 +1,110 @@
+---
+# Create a dashboard from its id on grafana.com, then update it by setting the
+# input it declares. Revision 1 of dashboard 1860 has no uid, and uses
+# ${DS_LOCALHOST} for its datasource.
+- name: Test a dashboard from grafana.com
+  block:
+    ###########################################################################
+    # Create, without inputs
+    ###########################################################################
+    - name: Create dashboard from grafana.com - check mode
+      register: id_create_check
+      check_mode: true
+      diff: true
+      community.grafana.grafana_dashboard: &id_create_args
+        dashboard_id: "1860"
+        dashboard_revision: "1"
+        uid: dfi
+        commit_message: Created by Ansible
+
+    - name: Look up dashboard after check mode create from grafana.com
+      register: id_create_check_info
+      community.grafana.grafana_dashboard_info:
+        uid: dfi
+
+    - name: Create dashboard from grafana.com
+      register: id_create
+      community.grafana.grafana_dashboard: *id_create_args
+
+    - name: Create dashboard from grafana.com - idempotency
+      register: id_create_idem
+      community.grafana.grafana_dashboard: *id_create_args
+
+    - name: Create dashboard from grafana.com - check mode idempotency
+      register: id_create_idem_check
+      check_mode: true
+      community.grafana.grafana_dashboard: *id_create_args
+
+    - name: Check create dashboard from grafana.com
+      ansible.builtin.assert:
+        that:
+          - id_create_check is changed
+          - id_create_check.msg == 'Dashboard Node Exporter Full created'
+          - id_create_check.uid == 'dfi'
+          - id_create_check_info.dashboards | length == 0
+
+          - id_create is changed
+          - id_create.msg == 'Dashboard Node Exporter Full created'
+          - id_create.uid == 'dfi'
+          - id_create.dashboard.model.uid == 'dfi'
+          # Without the inputs option, the JSON is saved as is.
+          - "'__inputs' in id_create.dashboard.model"
+          - "'${DS_LOCALHOST}' in (id_create.dashboard.model | to_json)"
+
+          - id_create_idem is not changed
+          - id_create_idem.msg == 'Dashboard Node Exporter Full unchanged'
+
+          - id_create_idem_check is not changed
+
+    ###########################################################################
+    # Update, by setting the input
+    ###########################################################################
+    - name: Set the input of the grafana.com dashboard - check mode
+      register: id_inputs_check
+      check_mode: true
+      diff: true
+      community.grafana.grafana_dashboard: &id_inputs_args
+        <<: *id_create_args
+        inputs:
+          DS_LOCALHOST: prometheus-uid
+
+    - name: Look up dashboard after check mode input update
+      register: id_inputs_check_info
+      community.grafana.grafana_dashboard_info:
+        uid: dfi
+
+    - name: Set the input of the grafana.com dashboard
+      register: id_inputs
+      community.grafana.grafana_dashboard: *id_inputs_args
+
+    - name: Set the input of the grafana.com dashboard - idempotency
+      register: id_inputs_idem
+      community.grafana.grafana_dashboard: *id_inputs_args
+
+    - name: Set the input of the grafana.com dashboard - check mode idempotency
+      register: id_inputs_idem_check
+      check_mode: true
+      community.grafana.grafana_dashboard: *id_inputs_args
+
+    - name: Check set the input of the grafana.com dashboard
+      ansible.builtin.assert:
+        that:
+          - id_inputs_check is changed
+          - id_inputs_check.msg == 'Dashboard Node Exporter Full updated'
+          - "'__inputs' in id_inputs_check.diff.before.dashboard"
+          - "'__inputs' not in id_inputs_check.diff.after.dashboard"
+          - "'${DS_LOCALHOST}' in (id_inputs_check_info.dashboards[0].model | to_json)"
+
+          - id_inputs is changed
+          - id_inputs.dashboard.version == 2
+          - "'__inputs' not in id_inputs.dashboard.model"
+          - "'${DS_LOCALHOST}' not in (id_inputs.dashboard.model | to_json)"
+          - "'prometheus-uid' in (id_inputs.dashboard.model | to_json)"
+
+          - id_inputs_idem is not changed
+          - id_inputs_idem_check is not changed
+
+    - name: Delete dashboard created from grafana.com
+      ansible.builtin.include_tasks: delete-dashboard.yml
+      vars:
+        uid_to_delete: dfi

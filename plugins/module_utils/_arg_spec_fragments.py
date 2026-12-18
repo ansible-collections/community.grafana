@@ -26,6 +26,7 @@ class RestApiClient:
             validate_certs=dict(type="bool", default=True),
             client_cert=dict(type="path"),
             client_key=dict(type="path"),
+            timeout=dict(type="int", default=10),
         )
 
     @staticmethod

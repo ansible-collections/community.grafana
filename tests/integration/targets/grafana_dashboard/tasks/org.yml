@@ -1,0 +1,159 @@
+---
+# Manage dashboards in an organization given by org_name or org_id.
+- name: Test dashboards in organizations
+  vars:
+    org_dashboard_file: "{{ dashboard_tmp.path }}/dashboard.json"
+  block:
+    ###########################################################################
+    # The default organization, by name
+    ###########################################################################
+    - name: Create dashboard by org_name - check mode
+      register: main_org_check
+      check_mode: true
+      community.grafana.grafana_dashboard: &main_org_args
+        path: "{{ org_dashboard_file }}"
+        org_name: Main Org.
+
+    - name: Look up dashboard after check mode create by org_name
+      register: main_org_check_info
+      community.grafana.grafana_dashboard_info:
+        uid: 9ZlJIhhWk
+        org_name: Main Org.
+
+    - name: Create dashboard by org_name
+      register: main_org
+      community.grafana.grafana_dashboard: *main_org_args
+
+    - name: Create dashboard by org_name - idempotency
+      register: main_org_idem
+      community.grafana.grafana_dashboard: *main_org_args
+
+    - name: Create dashboard by org_name - check mode idempotency
+      register: main_org_idem_check
+      check_mode: true
+      community.grafana.grafana_dashboard: *main_org_args
+
+    - name: Create dashboard by org_id - idempotency
+      register: main_org_id_idem
+      community.grafana.grafana_dashboard:
+        path: "{{ org_dashboard_file }}"
+        org_id: 1
+
+    - name: Check create dashboard by org_name
+      ansible.builtin.assert:
+        that:
+          - main_org_check is changed
+          - main_org_check.msg == 'Dashboard test created'
+          - main_org_check_info.dashboards | length == 0
+          - main_org is changed
+          - main_org.uid == '9ZlJIhhWk'
+          - main_org_idem is not changed
+          - main_org_idem_check is not changed
+          - main_org_id_idem is not changed
+
+    ###########################################################################
+    # A second organization, with a dashboard with the same uid
+    ###########################################################################
+    - name: Create organization for dashboard tests
+      register: test_org
+      community.grafana.grafana_organization:
+        name: dashboard-test-org
+        state: present
+
+    - name: Create dashboard in second org - check mode
+      register: org_create_check
+      check_mode: true
+      community.grafana.grafana_dashboard: &org_create_args
+        path: "{{ org_dashboard_file }}"
+        org_name: dashboard-test-org
+
+    - name: Look up dashboard in second org after check mode create
+      register: org_create_check_info
+      community.grafana.grafana_dashboard_info:
+        uid: 9ZlJIhhWk
+        org_name: dashboard-test-org
+
+    - name: Create dashboard in second org
+      register: org_create
+      community.grafana.grafana_dashboard: *org_create_args
+
+    - name: Create dashboard in second org - idempotency
+      register: org_create_idem
+      community.grafana.grafana_dashboard: *org_create_args
+
+    - name: Create dashboard in second org - check mode idempotency
+      register: org_create_idem_check
+      check_mode: true
+      community.grafana.grafana_dashboard: *org_create_args
+
+    - name: Create dashboard in second org by org_id - idempotency
+      register: org_create_id_idem
+      community.grafana.grafana_dashboard:
+        path: "{{ org_dashboard_file }}"
+        org_id: "{{ test_org.org.id }}"
+
+    - name: Check create dashboard in second org
+      ansible.builtin.assert:
+        that:
+          # The dashboard with the same uid in the default org is not matched.
+          - org_create_check is changed
+          - org_create_check_info.dashboards | length == 0
+          - org_create is changed
+          - org_create.uid == '9ZlJIhhWk'
+          - org_create.dashboard.version == 1
+          - org_create.dashboard.id != main_org.dashboard.id
+          - org_create_idem is not changed
+          - org_create_idem_check is not changed
+          - org_create_id_idem is not changed
+
+    - name: Update dashboard in second org - check mode
+      register: org_update_check
+      check_mode: true
+      diff: true
+      community.grafana.grafana_dashboard: &org_update_args
+        path: "{{ org_dashboard_file }}"
+        title: test in second org
+        org_name: dashboard-test-org
+
+    - name: Update dashboard in second org
+      register: org_update
+      community.grafana.grafana_dashboard: *org_update_args
+
+    - name: Update dashboard in second org - idempotency
+      register: org_update_idem
+      community.grafana.grafana_dashboard: *org_update_args
+
+    - name: Update dashboard in second org - check mode idempotency
+      register: org_update_idem_check
+      check_mode: true
+      community.grafana.grafana_dashboard: *org_update_args
+
+    - name: Look up dashboard in the default org after second org update
+      register: org_update_main_info
+      community.grafana.grafana_dashboard_info:
+        uid: 9ZlJIhhWk
+
+    - name: Check update dashboard in second org
+      ansible.builtin.assert:
+        that:
+          - org_update_check is changed
+          - org_update_check.diff.after.dashboard.title == 'test in second org'
+          - org_update is changed
+          - org_update.dashboard.title == 'test in second org'
+          - org_update.dashboard.version == 2
+          - org_update_idem is not changed
+          - org_update_idem_check is not changed
+          - org_update_main_info.dashboards[0].title == 'test'
+          - org_update_main_info.dashboards[0].version == 1
+
+    - name: Delete dashboard in second org
+      ansible.builtin.include_tasks: delete-dashboard.yml
+      vars:
+        uid_to_delete: 9ZlJIhhWk
+        delete_org_name: dashboard-test-org
+
+    - name: Delete dashboard in the default org by org_name
+      ansible.builtin.include_tasks: delete-dashboard.yml
+      vars:
+        uid_to_delete: 9ZlJIhhWk
+        delete_org_name: Main Org.

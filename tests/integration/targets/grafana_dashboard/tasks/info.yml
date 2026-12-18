@@ -1,0 +1,167 @@
+---
+# grafana_dashboard_info. Uses the folders created in folders.yml.
+- name: Test grafana_dashboard_info
+  block:
+    - name: Create dashboards to gather
+      community.grafana.grafana_dashboard:
+        content:
+          uid: "{{ item.uid }}"
+          title: "{{ item.title }}"
+          tags: "{{ item.tags }}"
+          panels: []
+        folder: "{{ item.folder }}"
+        parent_folder: "{{ item.parent | default(omit) }}"
+      loop:
+        - {uid: info-a, title: info a, tags: [info, a], folder: General}
+        - {uid: info-b, title: info b, tags: [info, b], folder: dashboard-test-sub, parent: dt-parent}
+        - {uid: info-c, title: info b, tags: [info], folder: dt-other}
+
+    - name: Gather every dashboard
+      register: info_all
+      community.grafana.grafana_dashboard_info: {}
+
+    - name: Gather every dashboard with their model
+      register: info_all_model
+      community.grafana.grafana_dashboard_info:
+        gather_model: true
+
+    - name: Gather every dashboard - check mode
+      register: info_all_check
+      check_mode: true
+      community.grafana.grafana_dashboard_info: {}
+
+    - name: Check gather every dashboard
+      vars:
+        gathered: "{{ info_all.dashboards | selectattr('uid', 'match', '^info-') | list }}"
+        gathered_model: "{{ info_all_model.dashboards | selectattr('uid', 'match', '^info-') | list }}"
+      ansible.builtin.assert:
+        that:
+          - info_all is not changed
+          - gathered | map(attribute='uid') | list == ['info-a', 'info-b', 'info-c']
+          - gathered[0].title == 'info a'
+          - gathered[0].id is integer
+          - gathered[0].url == '/d/info-a/info-a'
+          - gathered[0].tags | sort == ['a', 'info']
+          - gathered[0].folderUid is none
+          - gathered[0].folderTitle == 'General'
+          - gathered[1].folderUid == 'dt-sub'
+          - gathered[1].folderTitle == 'dashboard-test-sub'
+          # Search results have no model, version or provisioned.
+          - gathered | selectattr('model', 'none') | list | length == 3
+          - gathered | selectattr('version', 'none') | list | length == 3
+          - gathered | selectattr('provisioned', 'none') | list | length == 3
+
+          - gathered_model | map(attribute='uid') | list == ['info-a', 'info-b', 'info-c']
+          - gathered_model[0].model.title == 'info a'
+          - gathered_model[0].version == 1
+          - gathered_model[0].provisioned == false
+          - gathered_model[1].folderUid == 'dt-sub'
+
+          - info_all_check is not changed
+          - info_all_check.dashboards == info_all.dashboards
+
+    - name: Gather one dashboard by uid
+      register: info_uid
+      community.grafana.grafana_dashboard_info:
+        uid: info-b
+
+    - name: Gather a dashboard that does not exist
+      register: info_uid_missing
+      community.grafana.grafana_dashboard_info:
+        uid: does-not-exist
+
+    - name: Gather dashboards by exact title
+      register: info_title
+      community.grafana.grafana_dashboard_info:
+        title: info b
+
+    - name: Gather dashboards by a partial title
+      register: info_title_partial
+      community.grafana.grafana_dashboard_info:
+        title: info
+
+    - name: Gather dashboards in the General folder
+      register: info_general
+      community.grafana.grafana_dashboard_info:
+        folder: General
+
+    - name: Gather dashboards in a subfolder by title and parent
+      register: info_subfolder
+      community.grafana.grafana_dashboard_info:
+        folder: dashboard-test-sub
+        parent_folder: dt-parent
+
+    - name: Gather dashboards in a folder by uid
+      register: info_folder_uid
+      community.grafana.grafana_dashboard_info:
+        folder: dt-other
+
+    - name: Gather dashboards by tag
+      register: info_tag
+      community.grafana.grafana_dashboard_info:
+        tags: [info]
+
+    - name: Gather dashboards that have every tag
+      register: info_tags
+      community.grafana.grafana_dashboard_info:
+        tags: [info, b]
+
+    - name: Gather dashboards by title, folder and tag
+      register: info_combined
+      community.grafana.grafana_dashboard_info:
+        title: info b
+        folder: dt-other
+        tags: [info]
+
+    - name: Check gather dashboards with filters
+      ansible.builtin.assert:
+        that:
+          - info_uid.dashboards | length == 1
+          - info_uid.dashboards[0].uid == 'info-b'
+          - info_uid.dashboards[0].model.title == 'info b'
+          - info_uid.dashboards[0].version == 1
+          - info_uid.dashboards[0].folderUid == 'dt-sub'
+
+          - info_uid_missing.dashboards == []
+
+          # Sorted by title, then uid.
+          - info_title.dashboards | map(attribute='uid') | list == ['info-b', 'info-c']
+          - info_title_partial.dashboards == []
+
+          - "'info-a' in info_general.dashboards | map(attribute='uid')"
+          - "'info-b' not in info_general.dashboards | map(attribute='uid')"
+          - "'info-c' not in info_general.dashboards | map(attribute='uid')"
+
+          - info_subfolder.dashboards | map(attribute='uid') | list == ['info-b']
+          - info_folder_uid.dashboards | map(attribute='uid') | list == ['info-c']
+
+          - info_tag.dashboards | map(attribute='uid') | list == ['info-a', 'info-b', 'info-c']
+          - info_tags.dashboards | map(attribute='uid') | list == ['info-b']
+          - info_combined.dashboards | map(attribute='uid') | list == ['info-c']
+
+    - name: Gather dashboards in a folder that does not exist
+      register: info_missing_folder
+      ignore_errors: true
+      community.grafana.grafana_dashboard_info:
+        folder: inexistent
+
+    - name: Gather with uid and title
+      register: info_exclusive
+      ignore_errors: true
+      community.grafana.grafana_dashboard_info:
+        uid: info-a
+        title: info a
+
+    - name: Check gather errors
+      ansible.builtin.assert:
+        that:
+          - info_missing_folder is failed
+          - info_missing_folder.msg == "Dashboard folder 'inexistent' does not exist"
+          - info_exclusive is failed
+          - info_exclusive.msg is search('mutually exclusive')
+
+    - name: Delete dashboards created to gather
+      community.grafana.grafana_dashboard:
+        state: absent
+        uid: "{{ item }}"
+      loop: [info-a, info-b, info-c]
