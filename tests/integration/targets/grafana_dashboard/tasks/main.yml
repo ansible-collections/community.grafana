@@ -1,28 +1,78 @@
 ---
+# Each create, update, delete and export step runs four times: in check mode,
+# for real, again for real to check idempotency, and again in check mode to
+# check that check mode agrees.
 - name: Run tests for grafana_dashboard
   module_defaults:
     community.grafana.grafana_dashboard: &grafana_module_defaults
       grafana_url: "{{ grafana_url }}"
       grafana_user: "{{ grafana_username }}"
       grafana_password: "{{ grafana_password }}"
+    community.grafana.grafana_dashboard_info: *grafana_module_defaults
     community.grafana.grafana_folder: *grafana_module_defaults
+    community.grafana.grafana_organization: *grafana_module_defaults
+    community.grafana.grafana_organization_user: *grafana_module_defaults
+    community.grafana.grafana_user: *grafana_module_defaults
   block:
-    - name: Create dashboard from url
-      ansible.builtin.include_tasks:
-        file: dashboard-from-url.yml
+    - name: Create a temporary directory for dashboard files
+      register: dashboard_tmp
+      ansible.builtin.tempfile:
+        state: directory
+        suffix: .grafana_dashboard
 
-    - name: Create dashboard from id
-      ansible.builtin.include_tasks:
-        file: dashboard-from-id.yml
+    - name: Copy the test dashboard file
+      ansible.builtin.copy:
+        src: dashboard.json
+        dest: "{{ dashboard_tmp.path }}/dashboard.json"
+        mode: "0644"
 
-    - name: Create dashboard from file and export
-      ansible.builtin.include_tasks:
-        file: dashboard-from-file-export.yml
+    - name: Include test files
+      ansible.builtin.include_tasks: "{{ item }}.yml"
+      loop:
+        - from-file
+        - from-content
+        - from-url
+        - from-id
+        - folders
+        - inputs
+        - org
+        - export
+        - info
+        - permissions
+        - errors
 
-    - name: Create dashboard from file by org_name
-      ansible.builtin.include_tasks:
-        file: dashboard-by-org-name.yml
+  always:
+    - name: Find dashboards left behind in the default organization
+      register: leftover_dashboards
+      community.grafana.grafana_dashboard_info: {}
 
-    - name: Create dashboard from file in non existing folder
-      ansible.builtin.include_tasks:
-        file: dashboard-folder-destination.yml
+    - name: Delete dashboards left behind in the default organization
+      community.grafana.grafana_dashboard:
+        state: absent
+        uid: "{{ item.uid }}"
+      loop: "{{ leftover_dashboards.dashboards }}"
+      loop_control:
+        label: "{{ item.title }}"
+
+    # Deleting dt-parent also deletes its subfolder.
+    - name: Delete test folders
+      community.grafana.grafana_folder:
+        title: "{{ item.title }}"
+        uid: "{{ item.uid }}"
+        state: absent
+      loop:
+        - {title: dashboard-test-parent, uid: dt-parent}
+        - {title: dashboard-test-sub, uid: dt-sub-top}
+        - {title: dashboard-test-other, uid: dt-other}
+        - {title: dashboard-test-editor, uid: dt-editor}
+
+    - name: Delete test organization
+      community.grafana.grafana_organization:
+        name: dashboard-test-org
+        state: absent
+
+    - name: Delete the temporary directory
+      ansible.builtin.file:
+        path: "{{ dashboard_tmp.path }}"
+        state: absent
+      when: dashboard_tmp.path is defined

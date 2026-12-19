@@ -3,6 +3,7 @@ requires_ansible: ">=2.15.0"
 action_groups:
   grafana:
     - grafana_dashboard
+    - grafana_dashboard_info
     - grafana_datasource
     - grafana_datasource_info
     - grafana_folder

@@ -1,0 +1,161 @@
+---
+# Dashboard inputs: ${NAME} is replaced by the value of input NAME, inputs with a
+# value in __inputs use it unless it is set, and __inputs is removed.
+- name: Test dashboard inputs
+  vars:
+    inputs_dashboard: &inputs_dashboard
+      uid: inputs-dashboard
+      title: inputs dashboard
+      __inputs:
+        - {name: DS_PROM, type: datasource, pluginId: prometheus}
+        - {name: JOB, type: constant, value: node}
+      panels:
+        - id: 1
+          type: timeseries
+          title: Up
+          datasource: {type: prometheus, uid: "${DS_PROM}"}
+          targets:
+            - expr: up{job="${JOB}"}
+              legendFormat: "${UNDECLARED} ${instance}"
+          gridPos: {h: 8, w: 12, x: 0, y: 0}
+  block:
+    ###########################################################################
+    # Create
+    ###########################################################################
+    - name: Create dashboard with inputs - check mode
+      register: inputs_create_check
+      check_mode: true
+      diff: true
+      community.grafana.grafana_dashboard: &inputs_create_args
+        content: *inputs_dashboard
+        inputs:
+          DS_PROM: prom-a
+
+    - name: Look up dashboard after check mode create with inputs
+      register: inputs_create_check_info
+      community.grafana.grafana_dashboard_info:
+        uid: inputs-dashboard
+
+    - name: Create dashboard with inputs
+      register: inputs_create
+      community.grafana.grafana_dashboard: *inputs_create_args
+
+    - name: Create dashboard with inputs - idempotency
+      register: inputs_create_idem
+      community.grafana.grafana_dashboard: *inputs_create_args
+
+    - name: Create dashboard with inputs - check mode idempotency
+      register: inputs_create_idem_check
+      check_mode: true
+      community.grafana.grafana_dashboard: *inputs_create_args
+
+    - name: Check create dashboard with inputs
+      ansible.builtin.assert:
+        that:
+          - inputs_create_check is changed
+          - inputs_create_check.diff.after.dashboard.panels[0].datasource.uid == 'prom-a'
+          - "'__inputs' not in inputs_create_check.diff.after.dashboard"
+          - inputs_create_check_info.dashboards | length == 0
+
+          - inputs_create is changed
+          - inputs_create.msg == 'Dashboard inputs dashboard created'
+          - inputs_create.dashboard.model.panels[0].datasource.uid == 'prom-a'
+          # JOB has a value in __inputs.
+          - inputs_create.dashboard.model.panels[0].targets[0].expr == 'up{job="node"}'
+          # Placeholders that are not inputs are kept.
+          - inputs_create.dashboard.model.panels[0].targets[0].legendFormat == '${UNDECLARED} ${instance}'
+          - "'__inputs' not in inputs_create.dashboard.model"
+
+          - inputs_create_idem is not changed
+          - inputs_create_idem_check is not changed
+
+    ###########################################################################
+    # Update the input values
+    ###########################################################################
+    - name: Change the inputs - check mode
+      register: inputs_update_check
+      check_mode: true
+      diff: true
+      community.grafana.grafana_dashboard: &inputs_update_args
+        content: *inputs_dashboard
+        inputs:
+          DS_PROM: prom-b
+          JOB: blackbox
+
+    - name: Look up dashboard after check mode input change
+      register: inputs_update_check_info
+      community.grafana.grafana_dashboard_info:
+        uid: inputs-dashboard
+
+    - name: Change the inputs
+      register: inputs_update
+      community.grafana.grafana_dashboard: *inputs_update_args
+
+    - name: Change the inputs - idempotency
+      register: inputs_update_idem
+      community.grafana.grafana_dashboard: *inputs_update_args
+
+    - name: Change the inputs - check mode idempotency
+      register: inputs_update_idem_check
+      check_mode: true
+      community.grafana.grafana_dashboard: *inputs_update_args
+
+    - name: Check change the inputs
+      ansible.builtin.assert:
+        that:
+          - inputs_update_check is changed
+          - inputs_update_check.msg == 'Dashboard inputs dashboard updated'
+          - inputs_update_check.diff.before.dashboard.panels[0].datasource.uid == 'prom-a'
+          - inputs_update_check.diff.after.dashboard.panels[0].datasource.uid == 'prom-b'
+          - inputs_update_check_info.dashboards[0].model.panels[0].datasource.uid == 'prom-a'
+
+          - inputs_update is changed
+          - inputs_update.dashboard.version == 2
+          - inputs_update.dashboard.model.panels[0].datasource.uid == 'prom-b'
+          - inputs_update.dashboard.model.panels[0].targets[0].expr == 'up{job="blackbox"}'
+
+          - inputs_update_idem is not changed
+          - inputs_update_idem_check is not changed
+
+    ###########################################################################
+    # Inputs that are missing or not declared
+    ###########################################################################
+    - name: Leave out an input without a value - check mode
+      register: inputs_missing_check
+      check_mode: true
+      ignore_errors: true
+      community.grafana.grafana_dashboard: &inputs_missing_args
+        content: *inputs_dashboard
+        inputs: {}
+
+    - name: Leave out an input without a value
+      register: inputs_missing
+      ignore_errors: true
+      community.grafana.grafana_dashboard: *inputs_missing_args
+
+    - name: Set an input the dashboard does not declare
+      register: inputs_undeclared
+      check_mode: true
+      community.grafana.grafana_dashboard:
+        content: *inputs_dashboard
+        inputs:
+          DS_PROM: prom-b
+          JOB: blackbox
+          UNDECLARED: value
+
+    - name: Check inputs that are missing or not declared
+      ansible.builtin.assert:
+        that:
+          - inputs_missing_check is failed
+          - inputs_missing_check.msg is search('inputs that have no value. DS_PROM')
+          - inputs_missing is failed
+          - inputs_missing.msg is search('inputs that have no value. DS_PROM')
+
+          - inputs_undeclared is changed
+          - inputs_undeclared.warnings | select('search', 'UNDECLARED') | list | length == 1
+          - inputs_undeclared.dashboard.model.panels[0].targets[0].legendFormat == 'value ${instance}'
+
+    - name: Delete dashboard with inputs
+      ansible.builtin.include_tasks: delete-dashboard.yml
+      vars:
+        uid_to_delete: inputs-dashboard

@@ -416,8 +416,7 @@ options:
         type: str
 
 extends_documentation_fragment:
-- community.grafana.basic_auth
-- community.grafana.api_key
+- community.grafana.rest_api_client
 - community.grafana.org_resource
 
 notes:

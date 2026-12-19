@@ -1,0 +1,188 @@
+---
+# Errors that the module reports instead of changing anything.
+- name: Test dashboard errors
+  block:
+    - name: Dashboard JSON without a title - check mode
+      register: no_title_check
+      check_mode: true
+      ignore_errors: true
+      community.grafana.grafana_dashboard: &no_title_args
+        content:
+          uid: no-title
+          panels: []
+
+    - name: Dashboard JSON without a title
+      register: no_title
+      ignore_errors: true
+      community.grafana.grafana_dashboard: *no_title_args
+
+    - name: Dashboard JSON that is not valid
+      register: invalid_json
+      ignore_errors: true
+      community.grafana.grafana_dashboard:
+        content: "{not json"
+
+    - name: Dashboard JSON that is not an object
+      register: not_object
+      ignore_errors: true
+      community.grafana.grafana_dashboard:
+        content: "[1, 2]"
+
+    - name: Dashboard JSON with a uid that is not a string
+      register: int_uid
+      ignore_errors: true
+      community.grafana.grafana_dashboard:
+        content:
+          uid: 12345
+          title: int uid
+          panels: []
+
+    - name: Dashboard file that does not exist
+      register: missing_file
+      ignore_errors: true
+      community.grafana.grafana_dashboard:
+        path: "{{ dashboard_tmp.path }}/does-not-exist.json"
+
+    - name: Dashboard in the v2 schema
+      register: v2_resource
+      ignore_errors: true
+      community.grafana.grafana_dashboard:
+        content:
+          apiVersion: dashboard.grafana.app/v2
+          kind: Dashboard
+          metadata:
+            name: v2-dashboard
+          spec:
+            title: v2 dashboard
+            elements: {}
+
+    - name: Present without a dashboard source
+      register: no_source
+      ignore_errors: true
+      community.grafana.grafana_dashboard:
+        uid: no-source
+
+    - name: Absent without uid or title
+      register: absent_no_id
+      ignore_errors: true
+      community.grafana.grafana_dashboard:
+        state: absent
+
+    - name: Two dashboard sources
+      register: two_sources
+      ignore_errors: true
+      community.grafana.grafana_dashboard:
+        path: "{{ dashboard_tmp.path }}/dashboard.json"
+        content: {title: two sources}
+
+    - name: Grafana that cannot be reached
+      register: unreachable
+      ignore_errors: true
+      community.grafana.grafana_dashboard:
+        grafana_url: http://127.0.0.1:1
+        content: {uid: unreachable, title: unreachable}
+
+    - name: Timeout below one second
+      register: zero_timeout
+      ignore_errors: true
+      community.grafana.grafana_dashboard:
+        timeout: 0
+        content: {uid: zero-timeout, title: zero timeout}
+
+    - name: Look up dashboards after errors
+      register: errors_info
+      community.grafana.grafana_dashboard_info:
+        uid: "{{ item }}"
+      loop: [no-title, v2-dashboard, zero-timeout]
+
+    - name: Check errors
+      ansible.builtin.assert:
+        that:
+          - no_title_check is failed
+          - no_title_check is not changed
+          - no_title_check.msg is search('has no title')
+          - no_title is failed
+          - no_title is not changed
+          - no_title.msg is search('has no title')
+
+          - invalid_json is failed
+          - invalid_json.msg is search('is not valid JSON')
+          - not_object is failed
+          - not_object.msg is search('must be an object')
+          - missing_file is failed
+          - int_uid is failed
+          - int_uid is not changed
+          - int_uid.msg is search('uid that is not a string')
+          - missing_file.msg is search('Unable to read the dashboard file')
+
+          - v2_resource is failed
+          - v2_resource.msg is search('apiVersion dashboard.grafana.app/v2')
+
+          - no_source is failed
+          - no_source.msg is search('path, content, dashboard_id')
+          - absent_no_id is failed
+          - absent_no_id.msg is search('uid, title')
+          - two_sources is failed
+          - two_sources.msg is search('mutually exclusive')
+
+          - unreachable is failed
+          - unreachable.msg is search('Failed to connect to Grafana')
+
+          - zero_timeout is failed
+          - zero_timeout.msg is search('timeout must be at least 1 second')
+
+          - errors_info.results | map(attribute='dashboards') | flatten == []
+
+    ###########################################################################
+    # Several dashboards with the same title, found by title
+    ###########################################################################
+    - name: Create dashboards with the same title
+      community.grafana.grafana_dashboard:
+        content:
+          uid: "{{ item }}"
+          title: duplicate title
+      loop: [duplicate-1, duplicate-2]
+
+    - name: Update a dashboard found by an ambiguous title - check mode
+      register: ambiguous_check
+      check_mode: true
+      ignore_errors: true
+      community.grafana.grafana_dashboard: &ambiguous_args
+        content:
+          title: duplicate title
+          tags: [changed]
+
+    - name: Update a dashboard found by an ambiguous title
+      register: ambiguous
+      ignore_errors: true
+      community.grafana.grafana_dashboard: *ambiguous_args
+
+    - name: Delete a dashboard found by an ambiguous title
+      register: ambiguous_delete
+      ignore_errors: true
+      community.grafana.grafana_dashboard:
+        state: absent
+        title: duplicate title
+
+    - name: Look up dashboards with the same title
+      register: ambiguous_info
+      community.grafana.grafana_dashboard_info:
+        title: duplicate title
+
+    - name: Check ambiguous titles
+      ansible.builtin.assert:
+        that:
+          - ambiguous_check is failed
+          - ambiguous_check.msg is search('uids. duplicate-1, duplicate-2')
+          - ambiguous is failed
+          - ambiguous.msg is search('uids. duplicate-1, duplicate-2')
+          - ambiguous_delete is failed
+          - ambiguous_delete.msg is search('uids. duplicate-1, duplicate-2')
+          - ambiguous_info.dashboards | length == 2
+          - ambiguous_info.dashboards | map(attribute='tags') | flatten == []
+
+    - name: Delete dashboards with the same title
+      community.grafana.grafana_dashboard:
+        state: absent
+        uid: "{{ item }}"
+      loop: [duplicate-1, duplicate-2]

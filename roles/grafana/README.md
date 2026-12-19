@@ -81,16 +81,18 @@ Configure Grafana organizations, dashboards, folders, datasources, teams and use
 | uid | no |
 | [**grafana_dashboards**](https://docs.ansible.com/ansible/latest/collections/community/grafana/grafana_dashboard_module.html) |
 | commit_message | no |
+| content | no |
 | dashboard_id | no |
 | dashboard_revision | no |
 | folder | no |
+| inputs | no |
 | org_id | no |
 | org_name | no |
-| overwrite | no |
 | parent_folder | no |
 | path | no |
-| slug | no |
 | state | no |
+| timeout | no |
+| title | no |
 | uid | no |
 | [**grafana_organization_users**](https://docs.ansible.com/ansible/latest/collections/community/grafana/grafana_organization_user_module.html) |
 | login | yes |
