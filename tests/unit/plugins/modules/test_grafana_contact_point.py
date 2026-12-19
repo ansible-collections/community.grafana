@@ -410,6 +410,22 @@ class TestGrafanaContactPointPayload(ModuleTestCase):
             ),
             pytest.param(
                 {
+                    "type": "pushover",
+                    "pushover_api_token": "token",
+                    "pushover_user_key": "key",
+                    "pushover_priority": 1,
+                },
+                "pushover",
+                {
+                    "apiToken": "token",
+                    "userKey": "key",
+                    "priority": "1",
+                    "uploadImage": True,
+                },
+                id="pushover-priority",
+            ),
+            pytest.param(
+                {
                     "type": "slack",
                     "slack_recipient": "#alerts",
                     "slack_token": "token",

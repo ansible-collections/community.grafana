@@ -339,7 +339,7 @@ options:
     type: str
   pushover_priority:
     description:
-      - Priority for Pushover messages.
+      - Priority for Pushover messages, from V(-2) (lowest) to V(2) (emergency).
     type: int
   pushover_retry:
     description:
@@ -929,13 +929,7 @@ def grafana_contact_point_payload(data):
         for setting_key, data_key in type_settings.items():
             if data[data_key] is not None:
                 if data_key == "pushover_priority":
-                    payload["settings"][setting_key] = {
-                        "emergency": "2",
-                        "high": "1",
-                        "normal": "0",
-                        "low": "-1",
-                        "lowest": "-2",
-                    }[data[data_key]]
+                    payload["settings"][setting_key] = str(data[data_key])
                 elif data_key == "dingding_message_type":
                     payload["settings"][setting_key] = {
                         "link": "link",

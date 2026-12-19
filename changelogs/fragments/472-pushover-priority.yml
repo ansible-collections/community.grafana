@@ -1,0 +1,4 @@
+---
+bugfixes:
+  - grafana_contact_point - setting ``pushover_priority`` no longer fails with a ``KeyError``
+    (https://github.com/ansible-collections/community.grafana/issues/472).
