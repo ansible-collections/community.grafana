@@ -159,7 +159,7 @@
           - move_sub_check.diff.before.folderUid == 'dt-other'
           - move_sub_check.diff.after.folderUid == 'dt-sub'
           - move_sub_check.diff.before.dashboard == move_sub_check.diff.after.dashboard
-          - move_sub_check_info.dashboards[0].folderUid == 'dt-other'
+          - (move_sub_check_info.dashboards.values() | first).folderUid == 'dt-other'
 
           - move_sub is changed
           - move_sub.dashboard.folderUid == 'dt-sub'
@@ -208,7 +208,7 @@
           - move_general_check is changed
           - move_general_check.diff.before.folderUid == 'dt-sub'
           - move_general_check.diff.after.folderUid == ''
-          - move_general_check_info.dashboards[0].folderUid == 'dt-sub'
+          - (move_general_check_info.dashboards.values() | first).folderUid == 'dt-sub'
 
           - move_general is changed
           - move_general.dashboard.folderUid is none
@@ -320,7 +320,7 @@
           - title_delete_idem.msg == 'Dashboard same title does not exist.'
           - title_delete_idem_check is not changed
           # The dashboard with the same title in the General folder is kept.
-          - title_delete_info.dashboards | map(attribute='uid') | list == [title_general.uid]
+          - title_delete_info.dashboards | list | sort == [title_general.uid]
 
     - name: Delete dashboard with the same title in the General folder
       ansible.builtin.include_tasks: delete-dashboard.yml

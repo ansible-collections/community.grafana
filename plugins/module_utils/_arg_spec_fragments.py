@@ -55,3 +55,18 @@ class OrgResource:
     @staticmethod
     def mutually_exclusive():
         return [["org_id", "org_name"]]
+
+
+class FolderResource:
+    """
+    Options for resources that belong in a Grafana folder.
+
+    Documented by the community.grafana.folder_resource doc fragment.
+    """
+
+    @staticmethod
+    def argument_spec():
+        return dict(
+            folder=dict(type="str"),
+            parent_folder=dict(type="str"),
+        )

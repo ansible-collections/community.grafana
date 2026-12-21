@@ -32,8 +32,8 @@
 
     - name: Check gather every dashboard
       vars:
-        gathered: "{{ info_all.dashboards | selectattr('uid', 'match', '^info-') | list }}"
-        gathered_model: "{{ info_all_model.dashboards | selectattr('uid', 'match', '^info-') | list }}"
+        gathered: "{{ info_all.dashboards.values() | selectattr('uid', 'match', '^info-') | sort(attribute='uid') | list }}"
+        gathered_model: "{{ info_all_model.dashboards.values() | selectattr('uid', 'match', '^info-') | sort(attribute='uid') | list }}"
       ansible.builtin.assert:
         that:
           - info_all is not changed
@@ -117,27 +117,26 @@
       ansible.builtin.assert:
         that:
           - info_uid.dashboards | length == 1
-          - info_uid.dashboards[0].uid == 'info-b'
-          - info_uid.dashboards[0].model.title == 'info b'
-          - info_uid.dashboards[0].version == 1
-          - info_uid.dashboards[0].folderUid == 'dt-sub'
+          - (info_uid.dashboards.values() | first).uid == 'info-b'
+          - (info_uid.dashboards.values() | first).model.title == 'info b'
+          - (info_uid.dashboards.values() | first).version == 1
+          - (info_uid.dashboards.values() | first).folderUid == 'dt-sub'
 
-          - info_uid_missing.dashboards == []
+          - info_uid_missing.dashboards == {}
 
-          # Sorted by title, then uid.
-          - info_title.dashboards | map(attribute='uid') | list == ['info-b', 'info-c']
-          - info_title_partial.dashboards == []
+          - info_title.dashboards | list | sort == ['info-b', 'info-c']
+          - info_title_partial.dashboards == {}
 
-          - "'info-a' in info_general.dashboards | map(attribute='uid')"
-          - "'info-b' not in info_general.dashboards | map(attribute='uid')"
-          - "'info-c' not in info_general.dashboards | map(attribute='uid')"
+          - "'info-a' in info_general.dashboards"
+          - "'info-b' not in info_general.dashboards"
+          - "'info-c' not in info_general.dashboards"
 
-          - info_subfolder.dashboards | map(attribute='uid') | list == ['info-b']
-          - info_folder_uid.dashboards | map(attribute='uid') | list == ['info-c']
+          - info_subfolder.dashboards | list | sort == ['info-b']
+          - info_folder_uid.dashboards | list | sort == ['info-c']
 
-          - info_tag.dashboards | map(attribute='uid') | list == ['info-a', 'info-b', 'info-c']
-          - info_tags.dashboards | map(attribute='uid') | list == ['info-b']
-          - info_combined.dashboards | map(attribute='uid') | list == ['info-c']
+          - info_tag.dashboards | list | sort == ['info-a', 'info-b', 'info-c']
+          - info_tags.dashboards | list | sort == ['info-b']
+          - info_combined.dashboards | list | sort == ['info-c']
 
     - name: Gather dashboards in a folder that does not exist
       register: info_missing_folder

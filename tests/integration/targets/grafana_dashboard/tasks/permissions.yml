@@ -70,7 +70,7 @@
           - editor_create is changed
           - editor_create.dashboard.folderUid == 'dt-editor'
           - editor_create_idem is not changed
-          - editor_info.dashboards | map(attribute='uid') | list == ['dt-editor-dash']
+          - editor_info.dashboards | list | sort == ['dt-editor-dash']
           - editor_missing_folder is failed
           - editor_missing_folder.msg is search("'dashboard-test-no-such-folder' does not exist")
           - editor_delete is changed

@@ -131,7 +131,7 @@
           - zero_timeout is failed
           - zero_timeout.msg is search('timeout must be at least 1 second')
 
-          - errors_info.results | map(attribute='dashboards') | flatten == []
+          - errors_info.results | map(attribute='dashboards') | map('list') | flatten == []
 
     ###########################################################################
     # Several dashboards with the same title, found by title
@@ -179,7 +179,7 @@
           - ambiguous_delete is failed
           - ambiguous_delete.msg is search('uids. duplicate-1, duplicate-2')
           - ambiguous_info.dashboards | length == 2
-          - ambiguous_info.dashboards | map(attribute='tags') | flatten == []
+          - ambiguous_info.dashboards.values() | map(attribute='tags') | flatten == []
 
     - name: Delete dashboards with the same title
       community.grafana.grafana_dashboard:

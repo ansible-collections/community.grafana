@@ -47,7 +47,7 @@
 
       - delete is changed
       - delete.uid == uid_to_delete
-      - delete.msg == 'Dashboard ' ~ delete_check_info.dashboards[0].title ~ ' deleted'
+      - delete.msg == 'Dashboard ' ~ (delete_check_info.dashboards.values() | first).title ~ ' deleted'
       - delete.dashboard is none
       - delete.diff.before.dashboard.uid == uid_to_delete
       - delete.diff.after is none

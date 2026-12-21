@@ -50,7 +50,7 @@
       community.grafana.grafana_dashboard:
         state: absent
         uid: "{{ item.uid }}"
-      loop: "{{ leftover_dashboards.dashboards }}"
+      loop: "{{ leftover_dashboards.dashboards.values() | list }}"
       loop_control:
         label: "{{ item.title }}"
 

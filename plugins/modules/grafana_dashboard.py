@@ -61,24 +61,29 @@ options:
         aliases: [ name ]
         type: str
         version_added: 3.1.0
-    folder:
+
+    inputs:
         description:
-            - The uid or the title of the folder the dashboard belongs in.
-            - A uid is tried first. A title is looked up among the folders directly
-              under O(parent_folder), or among the top level folders.
-            - V(General) is the root folder.
-            - When O(state=present), a dashboard in another folder is moved here.
-            - The folder must exist, whatever the O(state). This module manages
-              dashboards, not folders, so a folder that is not found is treated as
-              a mistake and the module fails, even when O(state=absent).
-        default: General
-        type: str
-    parent_folder:
+            - Values for the inputs the dashboard declares in C(__inputs), keyed by
+              input name, for example C(DS_PROMETHEUS).
+            - Each C(${NAME}) in the dashboard JSON is replaced by the value of input
+              C(NAME), the way Grafana's import does. An input that is not set here
+              uses the C(value) given in C(__inputs), if any.
+            - For a datasource input, give the uid of the datasource.
+            - The module fails if a declared input has no value. C(__inputs) is
+              removed from the saved dashboard.
+            - If not set, the dashboard JSON is saved as is, with any C(${NAME}) left
+              in it.
+        type: dict
+        version_added: 3.1.0
+    commit_message:
         description:
-            - The uid of the parent of O(folder), when O(folder) is a subfolder
-              given by its title.
-        version_added: "2.2.0"
+            - The message saved in the version history of the dashboard.
+            - Only used when the dashboard is created or updated.
         type: str
+
+    # Start content source options
+
     path:
         description:
             - When O(state=present), a path to a file with the dashboard JSON, or an
@@ -108,25 +113,9 @@ options:
         default: '1'
         version_added: "1.0.0"
         type: str
-    inputs:
-        description:
-            - Values for the inputs the dashboard declares in C(__inputs), keyed by
-              input name, for example C(DS_PROMETHEUS).
-            - Each C(${NAME}) in the dashboard JSON is replaced by the value of input
-              C(NAME), the way Grafana's import does. An input that is not set here
-              uses the C(value) given in C(__inputs), if any.
-            - For a datasource input, give the uid of the datasource.
-            - The module fails if a declared input has no value. C(__inputs) is
-              removed from the saved dashboard.
-            - If not set, the dashboard JSON is saved as is, with any C(${NAME}) left
-              in it.
-        type: dict
-        version_added: 3.1.0
-    commit_message:
-        description:
-            - The message saved in the version history of the dashboard.
-            - Only used when the dashboard is created or updated.
-        type: str
+
+    # Start deprecated options
+
     overwrite:
         description:
             - This option has no effect. The module is idempotent. It updates the
@@ -145,8 +134,13 @@ options:
 extends_documentation_fragment:
 - community.grafana.rest_api_client
 - community.grafana.org_resource
+- community.grafana.folder_resource
 
 notes:
+- When O(state=present), a dashboard in another folder is moved to O(folder).
+- The folder must exist, whatever the O(state). This module manages dashboards, not
+  folders, so a folder that is not found is treated as a mistake and the module
+  fails, even when O(state=absent).
 - Supports check mode and diff mode. The diff shows the dashboard JSON and the folder
   uid, without the C(id) and C(version) fields that Grafana manages.
 - Only classic dashboard JSON is supported. A Grafana resource with an C(apiVersion)
@@ -321,13 +315,14 @@ from ansible.module_utils.urls import open_url
 from ansible_collections.community.grafana.plugins.module_utils.api_clients._dashboard import (
     DashboardAPI,
     FolderAPI,
-    dashboard_result,
+    format_dashboard_for_module_output,
 )
 from ansible_collections.community.grafana.plugins.module_utils._rest_module import (
     GrafanaRestModule,
     handle_api_errors,
 )
 from ansible_collections.community.grafana.plugins.module_utils._arg_spec_fragments import (
+    FolderResource,
     OrgResource,
     RestApiClient,
 )
@@ -353,52 +348,39 @@ def _json_string_body(value):
     return json.dumps(to_text(value))[1:-1]
 
 
-def _folder_uid(folder):
-    """The uid of a folder, or "" for the root folder, as Grafana reports it."""
-    return folder["uid"] if folder else ""
-
-
 class DashboardModule(GrafanaRestModule):
     def __init__(self, module):
         super().__init__(module)
         self.api = DashboardAPI(self.client)
-        self.folders = FolderAPI(self.client)
+        self._dashboard_model = None
 
-    # Finding things
-
-    def resolve_folder(self):
-        """The folder from the folder option, or None for the root folder."""
-        return self.folders.resolve(
-            self.params["folder"], self.params.get("parent_folder")
-        )
-
-    def find_dashboard(self, uid, title, folder):
-        """
-        Return the existing dashboard as {"dashboard": ..., "meta": ...}, or None.
-
-        Found by uid if there is one, otherwise by title in folder.
-        """
-        if uid:
-            return self.api.get_by_uid(uid)
-        if not title:
-            return None
-
-        folder_uid = folder["uid"] if folder else None
-        hits = self.api.find_by_title(title, folder_uid)
-        if len(hits) > 1:
-            uids = ", ".join(sorted(h["uid"] for h in hits))
-            self.module.fail_json(
-                msg=(
-                    f"Several dashboards are titled '{title}' in folder "
-                    f"'{self.params['folder']}' (uids: {uids}). Set the uid option "
-                    "to choose one."
-                )
+    def _download(self, url):
+        # open_url instead of the Grafana client or fetch_url, so that the
+        # Grafana credentials are never sent to another host.
+        try:
+            response = open_url(
+                url,
+                method="GET",
+                validate_certs=self.params["validate_certs"],
+                use_proxy=self.params["use_proxy"],
+                timeout=self.params["timeout"],
             )
-        return self.api.get_by_uid(hits[0]["uid"]) if hits else None
+            text = to_text(response.read())
+        except Exception as e:
+            self.module.fail_json(
+                msg=f"Unable to download the dashboard from {url}: {to_native(e)}"
+            )
+        return self._parse_json(text, url)
 
-    # The desired dashboard
+    def _parse_json(self, text, source):
+        try:
+            return json.loads(text)
+        except ValueError as e:
+            self.module.fail_json(
+                msg=f"The dashboard from {source} is not valid JSON: {to_native(e)}"
+            )
 
-    def load_source(self):
+    def _load_dashboard_source(self):
         """Return the dashboard JSON from path, content or dashboard_id, decoded."""
         p = self.params
         if p.get("content") is not None:
@@ -426,31 +408,41 @@ class DashboardModule(GrafanaRestModule):
             )
         return self._parse_json(text, path)
 
-    def _download(self, url):
-        # open_url instead of the Grafana client or fetch_url, so that the
-        # Grafana credentials are never sent to another host.
-        try:
-            response = open_url(
-                url,
-                method="GET",
-                validate_certs=self.params["validate_certs"],
-                use_proxy=self.params["use_proxy"],
-                timeout=self.params["timeout"],
-            )
-            text = to_text(response.read())
-        except Exception as e:
-            self.module.fail_json(
-                msg=f"Unable to download the dashboard from {url}: {to_native(e)}"
-            )
-        return self._parse_json(text, url)
+    def resolve_input_model(self):
+        """
+        Resolve the dashboard model that the user has input, either explicitly, via path, or by
+        a combination of parameters.
+        """
+        raw = self._load_dashboard_source()
+        if self.params.get("title"):
+            raw["title"] = self.params.get("title")
 
-    def _parse_json(self, text, source):
-        try:
-            return json.loads(text)
-        except ValueError as e:
+    # Finding things
+
+    def find_dashboard(self, uid, title, folder_uid):
+        """
+        Return the existing dashboard as {"dashboard": ..., "meta": ...}, or None.
+
+        Found by uid if there is one, otherwise by title in the folder with folder_uid.
+        """
+        if uid:
+            return self.api.get_by_uid(uid)
+        if not title:
+            return None
+
+        hits = self.api.find_by_title(title, folder_uid)
+        if len(hits) > 1:
+            uids = ", ".join(sorted(h["uid"] for h in hits))
             self.module.fail_json(
-                msg=f"The dashboard from {source} is not valid JSON: {to_native(e)}"
+                msg=(
+                    f"Several dashboards are titled '{title}' in folder "
+                    f"'{self.params['folder']}' (uids: {uids}). Set the uid option "
+                    "to choose one."
+                )
             )
+        return self.api.get_by_uid(hits[0]["uid"]) if hits else None
+
+    # The desired dashboard
 
     def get_desired_model(self):
         """
@@ -569,43 +561,31 @@ class DashboardModule(GrafanaRestModule):
 
     # Comparison and diffs
 
-    @staticmethod
-    def compare_view(model, folder):
+    def compare_view(self, model, folder_uid):
         """
         What is compared and shown in a diff: the dashboard JSON without the
         fields Grafana manages, and the uid of the folder ("" for the root).
         """
         view = {k: v for k, v in model.items() if k not in MANAGED_FIELDS}
-        return {"folderUid": _folder_uid(folder), "dashboard": view}
+        return {
+            "folderUid": self.api.normalize_folder_uid(folder_uid),
+            "dashboard": view,
+        }
 
-    @classmethod
-    def existing_view(cls, existing):
-        folder_uid = existing["meta"].get("folderUid")
-        return cls.compare_view(
-            existing["dashboard"], {"uid": folder_uid} if folder_uid else None
-        )
+    def existing_view(self, existing):
+        folder_uid = existing["meta"].get("folderUid") or ""
+        return self.compare_view(existing["dashboard"], folder_uid)
 
     # Changes
 
-    def save(self, model, folder, existing=None):
+    def save(self, model, folder_uid, existing=None):
         """Create or update the dashboard and return it as Grafana now reports it."""
-        payload = {
-            "dashboard": dict(model),
-            "folderUid": _folder_uid(folder),
-            "overwrite": False,
-        }
-        if existing:
-            # Grafana refuses the save if the dashboard changed since it was read.
-            payload["dashboard"]["uid"] = existing["dashboard"]["uid"]
-            payload["dashboard"]["version"] = existing["dashboard"].get("version")
-        if self.params.get("commit_message"):
-            payload["message"] = self.params["commit_message"]
-
-        response = self.api.save(payload)
+        response = self.api.save(
+            model, folder_uid, existing, self.params.get("commit_message")
+        )
         return self.api.get_by_uid(response["uid"])
 
-    @staticmethod
-    def predict(model, folder, existing=None):
+    def predict(self, model, folder_uid, existing=None):
         """The dashboard as it would be after a save, for check mode."""
         model = dict(model)
         meta = dict(existing["meta"]) if existing else {}
@@ -613,20 +593,23 @@ class DashboardModule(GrafanaRestModule):
             model.setdefault("uid", existing["dashboard"].get("uid"))
             model["id"] = existing["dashboard"].get("id")
             model["version"] = (existing["dashboard"].get("version") or 0) + 1
-        meta["folderUid"] = _folder_uid(folder)
-        meta["folderTitle"] = folder["title"] if folder else "General"
+        meta["folderUid"] = self.api.normalize_folder_uid(folder_uid)
+        if meta["folderUid"]:
+            folder = FolderAPI(self.client).get_by_uid(folder_uid)
+            meta["folderTitle"] = folder["title"] if folder else None
+        else:
+            meta["folderTitle"] = "General"
         return {"dashboard": model, "meta": meta}
 
 
 def setup_module_object():
     argument_spec = RestApiClient.argument_spec()
     argument_spec.update(OrgResource.argument_spec())
+    argument_spec.update(FolderResource.argument_spec())
     argument_spec.update(
         state=dict(choices=["present", "absent", "export"], default="present"),
         uid=dict(type="str"),
         title=dict(type="str", aliases=["name"]),
-        folder=dict(type="str", default="General"),
-        parent_folder=dict(type="str"),
         path=dict(type="str", aliases=["dashboard_url"]),
         content=dict(type="raw"),
         dashboard_id=dict(type="str"),
@@ -661,25 +644,24 @@ def setup_module_object():
     )
 
 
-def do_present_state(dm, result, module):
+def do_present_state(dm, result, module, folder_uid):
     model = dm.get_desired_model()
-    folder = dm.resolve_folder()
-    existing = dm.find_dashboard(model.get("uid"), model["title"], folder)
+    existing = dm.find_dashboard(model.get("uid"), model["title"], folder_uid)
     title = model["title"]
 
     if existing is None:
         result["changed"] = True
         result["msg"] = f"Dashboard {title} created"
-        result["diff"] = {"before": None, "after": dm.compare_view(model, folder)}
+        result["diff"] = {"before": None, "after": dm.compare_view(model, folder_uid)}
         if module.check_mode:
-            dashboard = dm.predict(model, folder)
+            dashboard = dm.predict(model, folder_uid)
         else:
-            dashboard = dm.save(model, folder)
+            dashboard = dm.save(model, folder_uid)
     else:
         desired = dict(model)
         desired.setdefault("uid", existing["dashboard"].get("uid"))
         before = dm.existing_view(existing)
-        after = dm.compare_view(desired, folder)
+        after = dm.compare_view(desired, folder_uid)
         dashboard = existing
         if before == after:
             result["msg"] = f"Dashboard {title} unchanged"
@@ -688,20 +670,19 @@ def do_present_state(dm, result, module):
             result["msg"] = f"Dashboard {title} updated"
             result["diff"] = {"before": before, "after": after}
             if module.check_mode:
-                dashboard = dm.predict(desired, folder, existing)
+                dashboard = dm.predict(desired, folder_uid, existing)
             else:
-                dashboard = dm.save(desired, folder, existing)
+                dashboard = dm.save(desired, folder_uid, existing)
 
-    result["dashboard"] = dashboard_result(dashboard)
+    result["dashboard"] = format_dashboard_for_module_output(dashboard)
     result["uid"] = result["dashboard"]["uid"]
 
 
-def find_for_absent_or_export(dm, module):
+def find_for_absent_or_export(dm, module, folder_uid):
     """The dashboard named by uid, or by title in folder, and how to name it."""
     uid = module.params.get("uid")
     title = module.params.get("title")
-    folder = None if uid else dm.resolve_folder()
-    existing = dm.find_dashboard(uid, title, folder)
+    existing = dm.find_dashboard(uid, title, folder_uid)
     if existing:
         label = existing["dashboard"].get("title")
     else:
@@ -709,8 +690,8 @@ def find_for_absent_or_export(dm, module):
     return existing, label
 
 
-def do_absent_state(dm, result, module):
-    existing, label = find_for_absent_or_export(dm, module)
+def do_absent_state(dm, result, module, folder_uid):
+    existing, label = find_for_absent_or_export(dm, module, folder_uid)
     result["dashboard"] = None
     if existing is None:
         result["msg"] = f"Dashboard {label} does not exist."
@@ -725,14 +706,14 @@ def do_absent_state(dm, result, module):
         dm.api.delete(existing["dashboard"]["uid"])
 
 
-def do_export_state(dm, result, module):
+def do_export_state(dm, result, module, folder_uid):
     module.deprecate(
         "state=export is deprecated. Use community.grafana.grafana_dashboard_info "
         "and ansible.builtin.copy instead.",
         version="4.0.0",
         collection_name="community.grafana",
     )
-    existing, label = find_for_absent_or_export(dm, module)
+    existing, label = find_for_absent_or_export(dm, module, folder_uid)
     if existing is None:
         result["msg"] = f"Dashboard {label} does not exist."
         result["uid"] = module.params.get("uid")
@@ -741,7 +722,7 @@ def do_export_state(dm, result, module):
 
     path = module.params["path"]
     result["uid"] = existing["dashboard"]["uid"]
-    result["dashboard"] = dashboard_result(existing)
+    result["dashboard"] = format_dashboard_for_module_output(existing)
     new_text = json.dumps(existing, indent=2)
 
     old_text = None
@@ -789,12 +770,17 @@ def main():
     state = module.params["state"]
     with handle_api_errors(module):
         dm = DashboardModule(module)
+        # A folder that is set but not found is an error, whatever the state.
+        folder_uid = FolderAPI(dm.client).get_by_uid_or_name(
+            module.params.get("folder"), module.params.get("parent_folder")
+        )
+        desired_model = dm.resolve_input_model()
         if state == "present":
-            do_present_state(dm, result, module)
+            do_present_state(dm, result, module, folder_uid)
         elif state == "absent":
-            do_absent_state(dm, result, module)
+            do_absent_state(dm, result, module, folder_uid)
         else:
-            do_export_state(dm, result, module)
+            do_export_state(dm, result, module, folder_uid)
 
     module.exit_json(**result)
 

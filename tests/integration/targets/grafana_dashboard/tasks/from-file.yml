@@ -140,8 +140,8 @@
           - update_check.diff.after.dashboard.tags == ['integration']
           - update_check.diff.before.folderUid == ''
           - update_check.diff.after.folderUid == ''
-          - update_check_info.dashboards[0].version == 1
-          - update_check_info.dashboards[0].tags == []
+          - (update_check_info.dashboards.values() | first).version == 1
+          - (update_check_info.dashboards.values() | first).tags == []
 
           - update is changed
           - update.msg == 'Dashboard test updated'
@@ -195,7 +195,7 @@
           - rename_check.msg == 'Dashboard test renamed updated'
           - rename_check.diff.before.dashboard.title == 'test'
           - rename_check.diff.after.dashboard.title == 'test renamed'
-          - rename_check_info.dashboards[0].title == 'test'
+          - (rename_check_info.dashboards.values() | first).title == 'test'
 
           - rename is changed
           - rename.uid == '9ZlJIhhWk'

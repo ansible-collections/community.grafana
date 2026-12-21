@@ -15,65 +15,25 @@ from __future__ import absolute_import, division, print_function
 
 __metaclass__ = type
 
-from urllib.parse import quote, urlencode
+from urllib.parse import quote
 
-from ._client import GrafanaAPIError, GrafanaNotFoundError
-
-# The uid Grafana's search accepts for the root ("General") folder.
-GENERAL_FOLDER_UID = "general"
-
-# Page sizes. 5000 is the most Grafana's search returns in one page.
-SEARCH_PAGE_SIZE = 5000
-FOLDER_PAGE_SIZE = 1000
+from ._client import GrafanaAPIError
+from ._api import GrafanaApi
 
 
-def is_general_folder(folder):
-    """True if folder names the root folder, which has no uid of its own."""
-    return folder is None or folder.strip().lower() in ("", GENERAL_FOLDER_UID)
-
-
-def _get_or_none(client, path):
-    try:
-        return client.request("GET", path)
-    except GrafanaNotFoundError:
-        return None
-
-
-def _paged(client, path, params, page_size):
-    """Yield every item of a paged list endpoint."""
-    page = 1
-    while True:
-        query = urlencode(dict(params, limit=page_size, page=page), doseq=True)
-        items = client.request("GET", f"{path}?{query}") or []
-        yield from items
-        if len(items) < page_size:
-            return
-        page += 1
-
-
-class DashboardAPI:
+class DashboardAPI(GrafanaApi):
     """API calls for dashboards in the client's active organization."""
 
-    def __init__(self, client):
-        self.client = client
+    GET_BY_UID_PATH = "/api/dashboards/uid/"
+    # 5000 is the most Grafana's search returns in one page.
+    PAGE_SIZE = 5000
 
-    @staticmethod
-    def _uid_path(uid):
-        return f"/api/dashboards/uid/{quote(uid, safe='')}"
-
-    def get_by_uid(self, uid):
-        """
-        Return the dashboard with this uid as {"dashboard": ..., "meta": ...},
-        or None if it does not exist.
-        """
-        return _get_or_none(self.client, self._uid_path(uid))
-
-    def search(self, query=None, folder_uids=None, tags=None):
+    def search_dashboards(self, query=None, folder_uids=None, tags=None):
         """
         Return the search results for dashboards, every page of them.
 
         folder_uids limits the results to dashboards directly in these folders.
-        Use GENERAL_FOLDER_UID for the root folder. tags limits the results to
+        Use ROOT_FOLDER_UID for the root folder. tags limits the results to
         dashboards that have every one of these tags.
 
         Grafana matches query against titles without regard to case and also
@@ -86,56 +46,70 @@ class DashboardAPI:
             params["folderUIDs"] = list(folder_uids)
         if tags:
             params["tag"] = list(tags)
-        return list(_paged(self.client, "/api/search", params, SEARCH_PAGE_SIZE))
+        return list(self._get_paged("/api/search", params))
 
     def find_by_title(self, title, folder_uid=None):
         """
         Return the search results for dashboards with exactly this title,
-        directly in the folder with this uid, or in the root folder if
-        folder_uid is None.
+        directly in the folder with this uid, or in any folder if folder_uid is
+        None. Use ROOT_FOLDER_UID for the root folder.
 
         Grafana allows several dashboards with the same title in one folder, so
         this can return more than one.
         """
-        folder = folder_uid or GENERAL_FOLDER_UID
+        folder_uids = [folder_uid] if folder_uid else None
         return [
             hit
-            for hit in self.search(query=title, folder_uids=[folder])
+            for hit in self.search_dashboards(query=title, folder_uids=folder_uids)
             if hit.get("title") == title
         ]
 
-    def save(self, payload):
-        """Create or update a dashboard and return Grafana's response."""
+    @classmethod
+    def normalize_folder_uid(cls, folder_uid):
+        """The uid of a folder as Grafana reports it, which is "" for the root folder."""
+        return "" if folder_uid == cls.ROOT_FOLDER_UID else folder_uid
+
+    def save(self, model, folder_uid, existing=None, message=None):
+        """
+        Create or update a dashboard in the folder with this uid and return
+        Grafana's response.
+
+        existing is the dashboard as it was read, if it exists. Grafana refuses
+        the save if the dashboard changed since then. message is saved in the
+        version history of the dashboard.
+        """
+        payload = {
+            "dashboard": dict(model),
+            "folderUid": self.normalize_folder_uid(folder_uid),
+            "overwrite": False,
+        }
+        if existing:
+            payload["dashboard"]["uid"] = existing["dashboard"]["uid"]
+            payload["dashboard"]["version"] = existing["dashboard"].get("version")
+        if message:
+            payload["message"] = message
         return self.client.request("POST", "/api/dashboards/db", data=payload)
 
-    def delete(self, uid):
-        try:
-            return self.client.request("DELETE", self._uid_path(uid))
-        except GrafanaNotFoundError:
-            return None
 
-
-class FolderAPI:
+class FolderAPI(GrafanaApi):
     """API calls for folders in the client's active organization."""
 
-    def __init__(self, client):
-        self.client = client
-
-    def get_by_uid(self, uid):
-        """Return the folder with this uid, or None if it does not exist."""
-        return _get_or_none(self.client, f"/api/folders/{quote(uid, safe='')}")
+    GET_BY_UID_PATH = "/api/folders/uid/"
 
     def list(self, parent_uid=None):
         """
         Return the folders directly under the folder with this uid, or the
         top level folders if parent_uid is None.
+
+        This overrides GrafanaApi.list to add the optional parent_uid.
         """
         params = {"parentUid": parent_uid} if parent_uid else {}
-        return list(_paged(self.client, "/api/folders", params, FOLDER_PAGE_SIZE))
+        return list(self._get_paged("/api/folders", params))
 
-    def resolve(self, folder, parent_uid=None):
+    def get_by_uid_or_name(self, folder=None, parent_uid=None):
         """
-        Return the folder named by folder, or None for the root folder.
+        Return the uid of the folder named by folder, or ROOT_FOLDER_UID for the root
+        folder.
 
         folder is the uid or the title of a folder. A uid is tried first. A title
         is looked up among the folders directly under parent_uid, or among the
@@ -144,70 +118,79 @@ class FolderAPI:
         Raises GrafanaAPIError if no folder matches, or if several folders have
         this title.
         """
-        if is_general_folder(folder):
-            return None
+        if folder is None or folder.strip().lower() in ("", self.ROOT_FOLDER_UID):
+            return self.ROOT_FOLDER_UID
+        found = self.get_by_uid(folder, parent_uid) or self.get_by_name(
+            folder, parent_uid
+        )
+        return found["uid"]
 
+    def get_by_uid(self, uid, parent_uid=None):
+        """
+        Return the folder with this uid, or None if there is none. If parent_uid
+        is given, the folder must be directly under it.
+
+        This overrides GrafanaApi.get_by_uid to add the optional parent_uid.
+        """
         # Users without folders:read on every folder, such as Editors, get 403
         # instead of 404 for a uid that does not exist, so a title would never
-        # reach the lookup below. A 403 is treated as "not a uid". A folder the
+        # reach the name lookup. A 403 is treated as "not a uid". A folder the
         # user really cannot read is not in the listing either, so it is then
         # reported as not existing.
         try:
-            found = self.get_by_uid(folder)
+            found = super().get_by_uid(uid)
         except GrafanaAPIError as e:
             if e.status != 403:
                 raise
-            found = None
+            return None
         if found and (not parent_uid or found.get("parentUid") == parent_uid):
             return found
+        return None
 
-        matches = [f for f in self.list(parent_uid) if f.get("title") == folder]
+    def get_by_name(self, name, parent_uid=None):
+        """
+        Return the folder with exactly this name, directly under parent_uid or
+        among the top level folders if parent_uid is None.
+
+        This overrides GrafanaApi.get_by_name. Grafana has no endpoint to get a
+        folder by name, so this searches the listing. Unlike the base class, it
+        raises GrafanaAPIError if no folder matches, or if several folders have
+        this name.
+        """
+        matches = [f for f in self.list(parent_uid) if f.get("title") == name]
         where = f" in the folder with uid {parent_uid}" if parent_uid else ""
         if not matches:
-            raise GrafanaAPIError(f"Dashboard folder '{folder}' does not exist{where}")
+            raise GrafanaAPIError(f"Dashboard folder '{name}' does not exist{where}")
         if len(matches) > 1:
             uids = ", ".join(sorted(f["uid"] for f in matches))
             raise GrafanaAPIError(
-                f"Several folders are named '{folder}'{where} (uids: {uids}). "
+                f"Several folders are named '{name}'{where} (uids: {uids}). "
                 "Use the folder uid instead."
             )
         return matches[0]
 
 
-def dashboard_result(response=None, search_hit=None):
+def format_dashboard_for_module_output(data):
     """
     The dashboard as the modules return it.
 
-    Built from a lookup by uid ({"dashboard": ..., "meta": ...}), which fills in
-    every field, or from a search result, which leaves out version, provisioned
-    and model.
+    data is a lookup by uid ({"dashboard": ..., "meta": ...}), which fills in
+    every field, or a search result, which leaves out version, provisioned and
+    model. Which one it is is told from the "dashboard" key.
     """
-    if response is not None:
-        model = response.get("dashboard") or {}
-        meta = response.get("meta") or {}
-        return {
-            "uid": model.get("uid"),
-            "id": model.get("id"),
-            "title": model.get("title"),
-            "url": meta.get("url"),
-            "version": model.get("version", meta.get("version")),
-            "tags": model.get("tags") or [],
-            "folderUid": meta.get("folderUid") or None,
-            "folderTitle": meta.get("folderTitle") or "General",
-            "provisioned": meta.get("provisioned", False),
-            "model": model,
-        }
-
-    hit = search_hit or {}
+    full = "dashboard" in data
+    # A search result keeps every field at the top level.
+    model = (data.get("dashboard") or {}) if full else data
+    meta = (data.get("meta") or {}) if full else data
     return {
-        "uid": hit.get("uid"),
-        "id": hit.get("id"),
-        "title": hit.get("title"),
-        "url": hit.get("url"),
-        "version": None,
-        "tags": hit.get("tags") or [],
-        "folderUid": hit.get("folderUid") or None,
-        "folderTitle": hit.get("folderTitle") or "General",
-        "provisioned": None,
-        "model": None,
+        "uid": model.get("uid"),
+        "id": model.get("id"),
+        "title": model.get("title"),
+        "url": meta.get("url"),
+        "version": model.get("version", meta.get("version")) if full else None,
+        "tags": model.get("tags") or [],
+        "folderUid": meta.get("folderUid") or None,
+        "folderTitle": meta.get("folderTitle") or "General",
+        "provisioned": meta.get("provisioned", False) if full else None,
+        "model": model if full else None,
     }

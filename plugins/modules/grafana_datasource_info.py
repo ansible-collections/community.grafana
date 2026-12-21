@@ -373,7 +373,7 @@ class DatasourceInfoModule(GrafanaRestModule):
         datasources = self._find_datasources()
         if self.params["gather_health"]:
             for ds in datasources:
-                ds["health"] = self.api.health(ds["uid"])
+                ds["health"] = self.api.get_health(ds["uid"])
         return [sanitize_datasource(ds) for ds in datasources]
 
     def _find_datasources(self):

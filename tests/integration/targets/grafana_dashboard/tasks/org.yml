@@ -143,8 +143,8 @@
           - org_update.dashboard.version == 2
           - org_update_idem is not changed
           - org_update_idem_check is not changed
-          - org_update_main_info.dashboards[0].title == 'test'
-          - org_update_main_info.dashboards[0].version == 1
+          - (org_update_main_info.dashboards.values() | first).title == 'test'
+          - (org_update_main_info.dashboards.values() | first).version == 1
 
     - name: Delete dashboard in second org
       ansible.builtin.include_tasks: delete-dashboard.yml

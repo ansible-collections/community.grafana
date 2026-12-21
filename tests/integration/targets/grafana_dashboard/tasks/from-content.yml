@@ -109,7 +109,7 @@
           # The generated uid is not shown as a change.
           - content_update_check.diff.before.dashboard.uid == content_create.uid
           - content_update_check.diff.after.dashboard.uid == content_create.uid
-          - content_update_check_info.dashboards[0].model.panels == []
+          - (content_update_check_info.dashboards.values() | first).model.panels == []
 
           - content_update is changed
           - content_update.uid == content_create.uid

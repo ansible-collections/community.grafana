@@ -107,7 +107,7 @@
           - inputs_update_check.msg == 'Dashboard inputs dashboard updated'
           - inputs_update_check.diff.before.dashboard.panels[0].datasource.uid == 'prom-a'
           - inputs_update_check.diff.after.dashboard.panels[0].datasource.uid == 'prom-b'
-          - inputs_update_check_info.dashboards[0].model.panels[0].datasource.uid == 'prom-a'
+          - (inputs_update_check_info.dashboards.values() | first).model.panels[0].datasource.uid == 'prom-a'
 
           - inputs_update is changed
           - inputs_update.dashboard.version == 2

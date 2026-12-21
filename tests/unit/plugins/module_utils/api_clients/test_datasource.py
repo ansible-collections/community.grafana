@@ -120,7 +120,7 @@ class TestHealth:
             {"status": "OK", "message": "Data source is working", "details": {"x": 1}},
         )
 
-        assert datasources.health("abc") == {
+        assert datasources.get_health("abc") == {
             "status": "OK",
             "message": "Data source is working",
         }
@@ -133,7 +133,7 @@ class TestHealth:
             status=400,
         )
 
-        assert datasources.health("abc") == {
+        assert datasources.get_health("abc") == {
             "status": "ERROR",
             "message": "connection refused",
         }
@@ -141,7 +141,7 @@ class TestHealth:
     def test_missing_fields(self, api, datasources):
         api.route("GET", UID_PATH + "/health", {"details": {}})
 
-        assert datasources.health("abc") == {"status": "UNKNOWN", "message": ""}
+        assert datasources.get_health("abc") == {"status": "UNKNOWN", "message": ""}
 
     @pytest.mark.parametrize(
         "status, body",
@@ -155,7 +155,7 @@ class TestHealth:
     def test_no_result(self, api, datasources, status, body):
         api.route("GET", UID_PATH + "/health", body, status=status)
 
-        result = datasources.health("abc")
+        result = datasources.get_health("abc")
 
         assert result["status"] == "UNKNOWN"
         assert "may not support health checks" in result["message"]
@@ -186,7 +186,7 @@ class TestHealth:
     def test_other_errors_are_reported(self, api, datasources, status, body, message):
         api.route("GET", UID_PATH + "/health", body, status=status)
 
-        assert datasources.health("abc") == {
+        assert datasources.get_health("abc") == {
             "status": "UNKNOWN",
             "message": message % (GRAFANA_URL + UID_PATH + "/health"),
         }

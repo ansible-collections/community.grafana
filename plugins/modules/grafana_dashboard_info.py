@@ -19,6 +19,8 @@ description:
     - Gather information about the dashboards of one Grafana organization.
     - Look up a single dashboard by O(uid), or search for dashboards by O(title),
       O(folder) and O(tags). With none of these, every dashboard is gathered.
+    - O(folder) limits the search to dashboards directly in that folder, not in its
+      subfolders. If it is not set, dashboards in every folder are gathered.
 
 options:
     uid:
@@ -30,20 +32,6 @@ options:
         description:
             - Only gather dashboards with exactly this title. The match is case
               sensitive.
-        type: str
-    folder:
-        description:
-            - Only gather dashboards directly in this folder, given by its uid or
-              its title. Dashboards in its subfolders are not gathered.
-            - A uid is tried first. A title is looked up among the folders directly
-              under O(parent_folder), or among the top level folders.
-            - V(General) is the root folder.
-            - If not set, dashboards in every folder are gathered.
-        type: str
-    parent_folder:
-        description:
-            - The uid of the parent of O(folder), when O(folder) is a subfolder given
-              by its title.
         type: str
     tags:
         description:
@@ -65,6 +53,7 @@ options:
 extends_documentation_fragment:
 - community.grafana.rest_api_client
 - community.grafana.org_resource
+- community.grafana.folder_resource
 
 notes:
 - Only dashboards the authenticated user is allowed to read are returned.
@@ -86,7 +75,7 @@ EXAMPLES = """
 
 - name: Save the dashboard JSON to a file
   ansible.builtin.copy:
-    content: "{{ node_exporter.dashboards[0].model | to_nice_json }}"
+    content: "{{ node_exporter.dashboards["node-exporter-full"].model | to_nice_json }}"
     dest: /path/to/dashboards/node-exporter-full.json
   when: node_exporter.dashboards | length == 1
 
@@ -104,7 +93,7 @@ EXAMPLES = """
   ansible.builtin.copy:
     content: "{{ item.model | to_nice_json }}"
     dest: "/backups/{{ item.uid }}.json"
-  loop: "{{ infra.dashboards }}"
+  loop: "{{ infra.dashboards.values() | list }}"
   loop_control:
     label: "{{ item.title }}"
 
@@ -117,46 +106,47 @@ EXAMPLES = """
 
 - name: Show them
   ansible.builtin.debug:
-    msg: "{{ tagged.dashboards | map(attribute='uid') }}"
+    msg: "{{ tagged.dashboards.keys() | list }}"
 """
 
 RETURN = """
 dashboards:
     description:
-        - The gathered dashboards, ordered by title.
+        - The gathered dashboards, keyed by the uid of each dashboard.
         - When O(uid) is set, this holds one dashboard, or is empty if it does not
           exist.
     returned: always
-    type: list
-    elements: dict
+    type: dict
     sample:
-        - uid: node-exporter-full
-          id: 12
-          title: Node Exporter
-          url: /d/node-exporter-full/node-exporter
-          version: 3
-          tags: [linux]
-          folderUid: infrastructure
-          folderTitle: Infrastructure
-          provisioned: false
-          model:
-              uid: node-exporter-full
-              id: 12
-              title: Node Exporter
-              version: 3
-              tags: [linux]
-              panels: []
-              schemaVersion: 39
-        - uid: be2f1a3c
-          id: 14
-          title: Overview
-          url: /d/be2f1a3c/overview
-          version: null
-          tags: []
-          folderUid: null
-          folderTitle: General
-          provisioned: null
-          model: null
+        node-exporter-full:
+            uid: node-exporter-full
+            id: 12
+            title: Node Exporter
+            url: /d/node-exporter-full/node-exporter
+            version: 3
+            tags: [linux]
+            folderUid: infrastructure
+            folderTitle: Infrastructure
+            provisioned: false
+            model:
+                uid: node-exporter-full
+                id: 12
+                title: Node Exporter
+                version: 3
+                tags: [linux]
+                panels: []
+                schemaVersion: 39
+        be2f1a3c:
+            uid: be2f1a3c
+            id: 14
+            title: Overview
+            url: /d/be2f1a3c/overview
+            version: null
+            tags: []
+            folderUid: null
+            folderTitle: General
+            provisioned: null
+            model: null
     contains:
         uid:
             description: The uid of the dashboard.
@@ -223,16 +213,16 @@ dashboards:
 
 from ansible.module_utils.basic import AnsibleModule
 from ansible_collections.community.grafana.plugins.module_utils.api_clients._dashboard import (
-    GENERAL_FOLDER_UID,
     DashboardAPI,
     FolderAPI,
-    dashboard_result,
+    format_dashboard_for_module_output,
 )
 from ansible_collections.community.grafana.plugins.module_utils._rest_module import (
     GrafanaRestModule,
     handle_api_errors,
 )
 from ansible_collections.community.grafana.plugins.module_utils._arg_spec_fragments import (
+    FolderResource,
     OrgResource,
     RestApiClient,
 )
@@ -245,42 +235,54 @@ class DashboardInfoModule(GrafanaRestModule):
         self.folders = FolderAPI(self.client)
 
     def gather(self):
+        """Return the gathered dashboards, keyed by uid."""
+        uid = self.params.get("uid")
+        dashboards = []
+
+        if uid:
+            response = self.api.get_by_uid(uid)
+            if response:
+                dashboards = [format_dashboard_for_module_output(response)]
+
+        else:
+            for dash_data in self._query_dashboards():
+                if self.params["gather_model"]:
+                    # Attempt to gather detailed data. But fallback if data is None,
+                    # for example when the dashboard was deleted in the meantime.
+                    dash_data = self.api.get_by_uid(dash_data["uid"]) or dash_data
+                dashboards.append(format_dashboard_for_module_output(dash_data))
+
+        return {d["uid"]: d for d in dashboards}
+
+    def _query_dashboards(self):
+        """Return the search results that match the folder, title and tags options."""
         p = self.params
-        if p.get("uid"):
-            response = self.api.get_by_uid(p["uid"])
-            return [dashboard_result(response)] if response else []
+        folder_uids = None  # search all folders
 
-        folder_uids = None
         if p.get("folder"):
-            folder = self.folders.resolve(p["folder"], p.get("parent_folder"))
-            folder_uids = [folder["uid"] if folder else GENERAL_FOLDER_UID]
+            # determine the folder to search in
+            folder_uid = self.folders.get_by_uid_or_name(
+                p["folder"], p.get("parent_folder")
+            )
+            folder_uids = [folder_uid]
 
-        hits = self.api.search(
+        hits = self.api.search_dashboards(
             query=p.get("title"), folder_uids=folder_uids, tags=p.get("tags")
         )
+
         if p.get("title"):
+            # include only matching titles
             hits = [h for h in hits if h.get("title") == p["title"]]
-
-        dashboards = []
-        for hit in hits:
-            response = self.api.get_by_uid(hit["uid"]) if p["gather_model"] else None
-            # Keep the search result if the dashboard was deleted in the meantime.
-            if response:
-                dashboards.append(dashboard_result(response))
-            else:
-                dashboards.append(dashboard_result(search_hit=hit))
-
-        return sorted(dashboards, key=lambda d: ((d["title"] or "").lower(), d["uid"]))
+        return hits
 
 
 def setup_module_object():
     argument_spec = RestApiClient.argument_spec()
     argument_spec.update(OrgResource.argument_spec())
+    argument_spec.update(FolderResource.argument_spec())
     argument_spec.update(
         uid=dict(type="str"),
         title=dict(type="str"),
-        folder=dict(type="str"),
-        parent_folder=dict(type="str"),
         tags=dict(type="list", elements="str"),
         gather_model=dict(type="bool", default=False),
     )

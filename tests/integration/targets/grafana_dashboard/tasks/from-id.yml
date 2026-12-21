@@ -93,7 +93,7 @@
           - id_inputs_check.msg == 'Dashboard Node Exporter Full updated'
           - "'__inputs' in id_inputs_check.diff.before.dashboard"
           - "'__inputs' not in id_inputs_check.diff.after.dashboard"
-          - "'${DS_LOCALHOST}' in (id_inputs_check_info.dashboards[0].model | to_json)"
+          - "'${DS_LOCALHOST}' in ((id_inputs_check_info.dashboards.values() | first).model | to_json)"
 
           - id_inputs is changed
           - id_inputs.dashboard.version == 2
