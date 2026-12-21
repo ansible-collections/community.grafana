@@ -1,0 +1,4 @@
+---
+bugfixes:
+  - grafana_organization_user - API errors now fail the task with a readable ``msg`` instead of
+    a Python traceback (https://github.com/ansible-collections/community.grafana/issues/474).

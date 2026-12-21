@@ -105,37 +105,50 @@ class TestGrafanaOrganizationUserModule(ModuleTestCase):
         api.route("GET", USERS_PATH, [ADMIN, JOHN])
         api.route("PATCH", USERS_PATH + "/3", status=500)
 
-        with pytest.raises(
-            grafana_organization_user.GrafanaAPIException,
-            match="Unable to update organization user",
-        ):
-            run_module(grafana_organization_user.main, user_args(role="admin"))
+        result = run_module(
+            grafana_organization_user.main,
+            user_args(role="admin"),
+            expect_success=False,
+        )
+
+        assert result["msg"].startswith("Unable to update organization user")
 
     def test_conflict_without_matching_user(self, api):
         api.route("POST", USERS_PATH, status=409)
         api.route("GET", USERS_PATH, [ADMIN])
 
-        with pytest.raises(Exception, match=r"\[BUG\] User not found in organization"):
-            run_module(grafana_organization_user.main, user_args())
+        result = run_module(
+            grafana_organization_user.main,
+            user_args(),
+            expect_success=False,
+        )
+
+        assert result["msg"] == (
+            "Unable to update organization user: user is already a member but is missing from the organization's user list"
+        )
 
     def test_add_user_fails(self, api):
         api.route("POST", USERS_PATH, {"message": "User not found"}, status=404)
 
-        with pytest.raises(
-            grafana_organization_user.GrafanaAPIException,
-            match="Unable to add user to organization",
-        ):
-            run_module(grafana_organization_user.main, user_args())
+        result = run_module(
+            grafana_organization_user.main,
+            user_args(),
+            expect_success=False,
+        )
+
+        assert result["msg"].startswith("Unable to add user to organization")
 
     def test_list_users_fails(self, api):
         api.route("POST", USERS_PATH)
         api.route("GET", USERS_PATH, status=403)
 
-        with pytest.raises(
-            grafana_organization_user.GrafanaAPIException,
-            match="Unable to retrieve organization users",
-        ):
-            run_module(grafana_organization_user.main, user_args())
+        result = run_module(
+            grafana_organization_user.main,
+            user_args(),
+            expect_success=False,
+        )
+
+        assert result["msg"].startswith("Unable to retrieve organization users")
 
     def test_remove_user(self, api):
         api.route("GET", USERS_PATH, [ADMIN, JOHN])
@@ -157,11 +170,13 @@ class TestGrafanaOrganizationUserModule(ModuleTestCase):
         api.route("GET", USERS_PATH, [ADMIN, JOHN])
         api.route("DELETE", USERS_PATH + "/3", status=500)
 
-        with pytest.raises(
-            grafana_organization_user.GrafanaAPIException,
-            match="Unable to delete organization user",
-        ):
-            run_module(grafana_organization_user.main, user_args(state="absent"))
+        result = run_module(
+            grafana_organization_user.main,
+            user_args(state="absent"),
+            expect_success=False,
+        )
+
+        assert result["msg"].startswith("Unable to delete organization user")
 
     def test_organization_by_name(self, api):
         api.route("GET", "/api/orgs/name/TeamOrg", {"id": 4, "name": "TeamOrg"})
@@ -178,8 +193,10 @@ class TestGrafanaOrganizationUserModule(ModuleTestCase):
     def test_organization_by_name_not_found(self, api):
         api.route("GET", "/api/orgs/name/TeamOrg", status=404)
 
-        with pytest.raises(
-            grafana_organization_user.GrafanaAPIException,
-            match="Unable to retrieve organization",
-        ):
-            run_module(grafana_organization_user.main, user_args(org_name="TeamOrg"))
+        result = run_module(
+            grafana_organization_user.main,
+            user_args(org_name="TeamOrg"),
+            expect_success=False,
+        )
+
+        assert result["msg"].startswith("Unable to retrieve organization")

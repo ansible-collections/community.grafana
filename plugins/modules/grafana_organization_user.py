@@ -135,7 +135,7 @@ import json
 
 from ansible.module_utils.basic import AnsibleModule
 from ansible.module_utils.urls import fetch_url
-from ansible.module_utils.common.text.converters import to_text
+from ansible.module_utils.common.text.converters import to_native, to_text
 from ansible_collections.community.grafana.plugins.module_utils.base import (
     grafana_argument_spec,
     clean_url,
@@ -224,7 +224,10 @@ class GrafanaOrganizationUserInterface(object):
         if info["status"] == 409:  # already member
             user = self._organization_user_by_login(org_id, login)
             if not user:
-                raise Exception("[BUG] User not found in organization")
+                raise GrafanaAPIException(
+                    "Unable to update organization user: user is already a member "
+                    "but is missing from the organization's user list"
+                )
 
             if user["role"] == role:
                 return {"changed": False}
@@ -277,17 +280,19 @@ def main():
     org_id = module.params["org_id"]
     login = module.params["login"]
     iface = GrafanaOrganizationUserInterface(module)
-    if module.params["org_name"]:
-        org_name = module.params["org_name"]
-        organization = iface._organization_by_name(org_name)
-        org_id = organization["id"]
-    if module.params["state"] == "present":
-        role = module.params["role"].capitalize()
-        result = iface.create_or_update_user(org_id, login, role)
-        module.exit_json(failed=False, **result)
-    else:
-        result = iface.remove_user(org_id, login)
-        module.exit_json(failed=False, **result)
+    try:
+        if module.params["org_name"]:
+            org_name = module.params["org_name"]
+            organization = iface._organization_by_name(org_name)
+            org_id = organization["id"]
+        if module.params["state"] == "present":
+            role = module.params["role"].capitalize()
+            result = iface.create_or_update_user(org_id, login, role)
+        else:
+            result = iface.remove_user(org_id, login)
+    except GrafanaAPIException as e:
+        module.fail_json(msg=to_native(e))
+    module.exit_json(failed=False, **result)
 
 
 if __name__ == "__main__":
