@@ -1,0 +1,107 @@
+---
+- name: Manage deployment markers
+  block:
+    - name: Predict creation
+      community.grafana.grafana_annotation: &create
+        text: Deployment
+        tags: [production, deploy]
+        correlation_key: "release:42/build"
+        time: 1750000000123
+        time_end: 1750000000456
+      check_mode: true
+      register: preview
+
+    - name: Check for writes in check mode
+      community.grafana.grafana_annotation_info: &search
+        correlation_key: "release:42/build"
+      register: initial
+
+    - name: Create marker
+      community.grafana.grafana_annotation: *create
+      register: first
+
+    - name: Create another marker with identical data
+      community.grafana.grafana_annotation: *create
+      register: second
+
+    - name: Search by time, tags and correlation
+      community.grafana.grafana_annotation_info:
+        <<: *search
+        time_from: 1750000000200
+        time_to: 1750000000500
+        tags: [production, deploy]
+      register: matches
+      check_mode: true
+
+    - name: Check creation
+      ansible.builtin.assert:
+        that:
+          - preview is changed and preview.diff.before is none
+          - initial.annotations == []
+          - first is changed and second is changed
+          - first.annotation.id != second.annotation.id
+          - matches is not changed and matches.annotations | length == 2
+          - first.annotation in matches.annotations
+          - first.annotation.correlation_key == 'release:42/build'
+
+    - name: Predict update
+      community.grafana.grafana_annotation: &update
+        annotation_id: "{{ first.annotation.id }}"
+        text: Completed
+        tags: [production, complete]
+      check_mode: true
+      register: predicted
+
+    - name: Read original marker
+      community.grafana.grafana_annotation_info: &lookup
+        annotation_id: "{{ first.annotation.id }}"
+      register: original
+
+    - name: Update marker
+      community.grafana.grafana_annotation: *update
+      register: updated
+
+    - name: Repeat update
+      community.grafana.grafana_annotation: *update
+      register: repeated
+
+    - name: Predict deletion
+      community.grafana.grafana_annotation: &delete
+        <<: *lookup
+        state: absent
+      check_mode: true
+      register: predicted_delete
+
+    - name: Read marker before deletion
+      community.grafana.grafana_annotation_info: *lookup
+      register: before_delete
+
+    - name: Delete marker
+      community.grafana.grafana_annotation: *delete
+      register: deleted
+
+    - name: Repeat deletion
+      community.grafana.grafana_annotation: *delete
+      register: absent
+
+    - name: Look up deleted marker
+      community.grafana.grafana_annotation_info: *lookup
+      register: missing
+
+    - name: Check updates and deletion
+      ansible.builtin.assert:
+        that:
+          - predicted is changed and original.annotations == [first.annotation]
+          - updated is changed and repeated is not changed
+          - updated.annotation == predicted.annotation
+          - updated.annotation.text == 'Completed'
+          - predicted_delete is changed and before_delete.annotations == [updated.annotation]
+          - deleted is changed and absent is not changed
+          - missing.annotations == []
+
+  always:
+    - name: Remove test annotations
+      community.grafana.grafana_annotation:
+        annotation_id: "{{ item }}"
+        state: absent
+      loop: "{{ [first.annotation.id | default(0), second.annotation.id | default(0)] | reject('equalto', 0) | list }}"
