@@ -51,6 +51,7 @@
     type: kafka
     kafka_rest_proxy_url: https://example-update.org
     kafka_topic: test-update
+    enforce_secure_data: true
 
 - name: Show update kafka contact point result
   ansible.builtin.debug:

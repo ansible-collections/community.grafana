@@ -51,6 +51,7 @@
     type: telegram
     telegram_token: xxx-update
     telegram_chat_id: yyy-update
+    enforce_secure_data: true
 
 - name: Show update telegram contact point result
   ansible.builtin.debug:

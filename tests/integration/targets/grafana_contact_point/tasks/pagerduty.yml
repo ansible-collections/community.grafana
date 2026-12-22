@@ -48,6 +48,7 @@
     name: pagerduty
     type: pagerduty
     pagerduty_integration_key: xxx-update
+    enforce_secure_data: true
 
 - name: Show update pagerduty contact point result
   ansible.builtin.debug:

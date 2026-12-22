@@ -54,6 +54,7 @@
     threema_gateway_id: "*xxxxxxx-update"
     threema_recipient_id: yyyyyyyy-update
     threema_api_secret: zzz-update
+    enforce_secure_data: true
 
 - name: Show update threema contact point result
   ansible.builtin.debug:

@@ -48,6 +48,7 @@
     name: victorops
     type: victorops
     victorops_url: https://example-update.org
+    enforce_secure_data: true
 
 - name: Show update victorops contact point result
   ansible.builtin.debug:

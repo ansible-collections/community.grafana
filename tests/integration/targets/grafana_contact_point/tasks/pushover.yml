@@ -51,6 +51,7 @@
     type: pushover
     pushover_api_token: xxx-update
     pushover_user_key: yyy-update
+    enforce_secure_data: true
 
 - name: Show update pushover contact point result
   ansible.builtin.debug:

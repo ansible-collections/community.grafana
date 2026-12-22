@@ -34,6 +34,19 @@ options:
       - Disables the resolve message.
     type: bool
     default: false
+  enforce_secure_data:
+    description:
+      - Grafana stores some settings, such as URLs, tokens and passwords, as secrets and
+        returns them as C([REDACTED]), so the module cannot compare them.
+      - By default, a secret that is already set on the contact point is not updated,
+        Grafana keeps the stored value. Secrets that are not set yet are always sent.
+      - Set to V(true) to send every secret. The task then reports C(changed=true)
+        whenever it sends a secret that was already set.
+      - Which settings are secrets depends on the contact point type and the Grafana
+        version.
+    type: bool
+    default: false
+    version_added: 3.1.0
   include_image:
     description:
       - Whether to include an image in the notification.
@@ -945,6 +958,9 @@ def grafana_contact_point_payload(data):
     return payload
 
 
+REDACTED_VALUE = "[REDACTED]"
+
+
 class GrafanaContactPointInterface(object):
     def __init__(self, module):
         self._module = module
@@ -1069,6 +1085,17 @@ class GrafanaContactPointInterface(object):
             raise GrafanaAPIException("Unable to create contact point: %s" % info)
 
     def grafana_update_contact_point(self, data, payload):
+        # Grafana returns secrets as [REDACTED] and keeps the stored value when
+        # it receives [REDACTED] back, see the enforce_secure_data option.
+        existing_settings = self.contact_point.get("settings") or {}
+        secrets_sent = False
+        for key in payload["settings"]:
+            if existing_settings.get(key) == REDACTED_VALUE:
+                if data["enforce_secure_data"]:
+                    secrets_sent = True
+                else:
+                    payload["settings"][key] = REDACTED_VALUE
+
         r, info = fetch_url(
             self._module,
             "%s/api/v1/provisioning/contact-points/%s" % (data["url"], data["uid"]),
@@ -1085,7 +1112,7 @@ class GrafanaContactPointInterface(object):
                 del contact_point["provenance"]
                 before.pop("provenance", None)
 
-            if before == contact_point:
+            if before == contact_point and not secrets_sent:
                 return {
                     "changed": False,
                     "contact_point": contact_point,
@@ -1130,6 +1157,7 @@ def main():
     argument_spec.update(
         # general arguments
         disable_resolve_message=dict(type="bool", default=False),
+        enforce_secure_data=dict(type="bool", default=False),
         include_image=dict(type="bool", default=False),
         name=dict(type="str"),
         org_id=dict(type="int", default=1),

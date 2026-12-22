@@ -54,6 +54,7 @@
     slack_url: https://hooks.slack.com/services/xxx/yyy/update
     slack_token: testapitoken-update
     slack_recipient: foo-update
+    enforce_secure_data: true
 
 - name: Show update slack contact point result
   ansible.builtin.debug:
