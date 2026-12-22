@@ -338,7 +338,7 @@ def setup_module_object():
             ["uid", "folder"],
             ["uid", "tags"],
         ],
-        required_by={"parent_folder": "folder"},
+        required_by=FolderResource.required_by(),
     )
 
 

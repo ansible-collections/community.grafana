@@ -82,3 +82,7 @@ class FolderResource:
             folder=dict(type="str"),
             parent_folder=dict(type="str"),
         )
+
+    @staticmethod
+    def required_by():
+        return {"parent_folder": "folder"}

@@ -182,8 +182,10 @@ class FolderAPI(GrafanaApi):
         A uid is tried first, then a title.
 
         Args:
-            folder: The uid or the title of the folder. None, an empty string
-                and ROOT_FOLDER_UID, in any case, mean the root folder.
+            folder: The uid or the title of the folder. None and an empty string
+                mean the root folder. So does ROOT_FOLDER_UID, in any case, unless
+                parent_uid is set: newer Grafana versions, such as 12.4 and 13,
+                allow a subfolder to be titled "General".
             parent_uid: The uid of the parent folder. A title is looked up among
                 the folders directly under it, or among the top level folders if
                 None. A folder found by uid must be directly under it too.
@@ -196,7 +198,8 @@ class FolderAPI(GrafanaApi):
             GrafanaAPIError: No folder matches, or several folders have this
                 title.
         """
-        if folder is None or folder.strip().lower() in ("", ROOT_FOLDER_UID):
+        name = (folder or "").strip().lower()
+        if not name or (name == ROOT_FOLDER_UID and not parent_uid):
             return {"uid": ROOT_FOLDER_UID, "title": "General"}
         return self.get_by_uid(folder, parent_uid) or self.get_by_name(
             folder, parent_uid

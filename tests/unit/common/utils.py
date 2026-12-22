@@ -41,6 +41,10 @@ def exit_json(*args, **kwargs):
 
 
 def fail_json(*args, **kwargs):
+    # The real fail_json also takes msg as a positional argument. When this
+    # replaces the method, args[0] is the AnsibleModule.
+    if args and isinstance(args[-1], str):
+        kwargs["msg"] = args[-1]
     kwargs["failed"] = True
     raise AnsibleFailJson(kwargs)
 

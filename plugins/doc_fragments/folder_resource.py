@@ -20,6 +20,8 @@ options:
             - The uid or the title of an existing folder.
             - A uid is tried first. A title is looked up among the folders directly
               under O(parent_folder), or among the top level folders.
+            - V(General), in any case, means the root folder, unless O(parent_folder)
+              is set. Use the uid of a top level folder that has this title.
             - When creating objects, if this is not set, they are created in the
               root folder.
             - This option is primarily used to filter the search scope for one
@@ -29,6 +31,7 @@ options:
         description:
             - The uid of the parent of O(folder), when O(folder) is a subfolder
               given by its title.
+            - Requires O(folder).
             - Used to help resolve folders with the same name, but in different
               subfolders.
         type: str

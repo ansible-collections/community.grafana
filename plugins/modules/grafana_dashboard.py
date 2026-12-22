@@ -93,6 +93,8 @@ options:
             - The uid or the title of an existing folder.
             - A uid is tried first. A title is looked up among the folders directly
               under O(parent_folder), or among the top level folders.
+            - V(General), in any case, means the root folder, unless O(parent_folder)
+              is set. Use the uid of a top level folder that has this title.
             - When O(state=present), the dashboard is created in this folder, or moved
               to it if it is in another folder.
             - If not set, a new dashboard is created in the root folder, and an existing
@@ -158,9 +160,10 @@ extends_documentation_fragment:
 
 notes:
 - Only classic dashboard JSON is supported. A Grafana resource with an C(apiVersion)
-  of C(dashboard.grafana.app/v0alpha1) or C(dashboard.grafana.app/v1beta1) is
-  accepted, and its C(spec) is used as the dashboard JSON. The v2 dashboard schema
-  is not supported.
+  of C(dashboard.grafana.app/v0alpha1), C(dashboard.grafana.app/v1alpha1),
+  C(dashboard.grafana.app/v1beta1) or C(dashboard.grafana.app/v1) is accepted, and
+  its C(spec) is used as the dashboard JSON. The v2 dashboard schema is not
+  supported.
 - O(timeout) also applies to the download of the dashboard JSON from a URL or
   grafana.com.
 """
@@ -319,6 +322,7 @@ msg:
 
 import json
 import os
+import re
 import tempfile
 from typing import Any, Optional
 
@@ -368,6 +372,37 @@ def _json_string_body(value: Any):
         The JSON string for the value, without its quotes.
     """
     return json.dumps(to_text(value))[1:-1]
+
+
+def _replace_placeholders(model: dict, values: dict):
+    """
+    Replace each ${NAME} in the dashboard JSON with the value of NAME.
+
+    All of them are replaced in one pass, so a value that looks like a
+    placeholder is not replaced again.
+
+    Args:
+        model: The dashboard JSON. It is not changed.
+        values: The value of each placeholder, keyed by name.
+
+    Returns:
+        The dashboard JSON with the placeholders replaced.
+    """
+    if not values:
+        # An empty pattern would match everywhere.
+        return model
+
+    # Replace in the JSON text, which reaches every string in the dashboard
+    # without walking it. The placeholder and the value are both encoded as they
+    # appear inside a JSON string, so a value with quotes or backslashes cannot
+    # break the JSON.
+    replacements = {
+        _json_string_body("${" + name + "}"): _json_string_body(value)
+        for name, value in values.items()
+    }
+    pattern = "|".join(re.escape(placeholder) for placeholder in replacements)
+    text = re.sub(pattern, lambda m: replacements[m.group()], json.dumps(model))
+    return json.loads(text)
 
 
 class DashboardModule(GrafanaRestModule):
@@ -429,7 +464,9 @@ class DashboardModule(GrafanaRestModule):
                 use_proxy=self.params["use_proxy"],
                 timeout=self.params["timeout"],
             )
-            text = to_text(response.read())
+            # strict, because the default keeps bytes that are not UTF-8 as
+            # surrogates, which would be saved as garbled text.
+            text = to_text(response.read(), errors="strict")
         except Exception as e:
             self.module.fail_json(
                 msg=f"Unable to download the dashboard from {url}: {to_native(e)}"
@@ -480,13 +517,19 @@ class DashboardModule(GrafanaRestModule):
                 )
             )
 
-        path = p["path"]
+        path = p.get("path")
+        if not path:
+            self.module.fail_json(
+                "One of the options content, dashboard_id, or path must be provided "
+                "and cannot be an empty string."
+            )
+
         if path.startswith(("http://", "https://")):
             return self._download(path)
         try:
             with open(path, "r", encoding="utf-8") as f:
                 text = f.read()
-        except (IOError, OSError) as e:
+        except (OSError, UnicodeDecodeError) as e:
             self.module.fail_json(
                 msg=f"Unable to read the dashboard file {path}: {to_native(e)}"
             )
@@ -673,16 +716,27 @@ class DashboardModule(GrafanaRestModule):
         Returns:
             The dashboard JSON with the inputs filled in, without __inputs.
         """
-        # The declared inputs, with their default value or None.
-        values = {}
-        for declared in model.pop("__inputs", None) or []:
-            if declared.get("name"):
-                values[declared["name"]] = declared.get("value")
+        declared = {
+            i["name"]: i.get("value")
+            for i in model.pop("__inputs", None) or []
+            if i.get("name")
+        }
+        values = dict(declared, **inputs)
+        self._check_inputs(declared, values)
+        return _replace_placeholders(model, values)
 
-        undeclared = sorted(set(inputs) - set(values))
-        for name, value in inputs.items():
-            values[name] = value
+    def _check_inputs(self, declared: dict, values: dict):
+        """
+        Check the inputs before they are filled in.
 
+        Fails the module if an input has no value, and warns about inputs that
+        the dashboard does not declare.
+
+        Args:
+            declared: The inputs the dashboard declares, with their default
+                value or None.
+            values: The value to use for each input, or None if it has none.
+        """
         missing = sorted(name for name, value in values.items() if value is None)
         if missing:
             self.module.fail_json(
@@ -691,28 +745,21 @@ class DashboardModule(GrafanaRestModule):
                     f"{', '.join(missing)}. Set them in the inputs option."
                 )
             )
+
+        undeclared = sorted(set(values) - set(declared))
         if undeclared:
             self.module.warn(
                 "The dashboard does not declare these inputs, but they are still "
                 f"replaced where they appear: {', '.join(undeclared)}"
             )
 
-        # Replace in the JSON text, which reaches every string in the dashboard
-        # without walking it. The placeholder and the value are both encoded as
-        # they appear inside a JSON string, so a value with quotes or
-        # backslashes cannot break the JSON.
-        text = json.dumps(model)
-        for name, value in values.items():
-            text = text.replace(
-                _json_string_body("${" + name + "}"), _json_string_body(value)
-            )
-        return json.loads(text)
-
     # Changes
 
     def save(self, dashboard: Dashboard, existing: Optional[Dashboard] = None):
         """
         Create or update the dashboard in Grafana.
+
+        Fails the module if the dashboard is gone when it is read back.
 
         Args:
             dashboard: The dashboard to save, as DesiredDashboard.update makes
@@ -725,7 +772,8 @@ class DashboardModule(GrafanaRestModule):
 
         Raises:
             GrafanaAPIError: Grafana refused the save, for example because the
-                dashboard changed since it was read.
+                dashboard changed since it was read, or the saved dashboard
+                could not be read back.
         """
         response = self.api.save(
             dashboard.model,
@@ -733,7 +781,19 @@ class DashboardModule(GrafanaRestModule):
             existing,
             self.params.get("commit_message"),
         )
-        return Dashboard(self.api.get_by_uid(response["uid"]))
+        uid = response["uid"]
+        # None means HTTP 404. Any other error is raised as a GrafanaAPIError.
+        saved = self.api.get_by_uid(uid)
+        if saved is None:
+            self.module.fail_json(
+                msg=(
+                    f"Dashboard {dashboard.label} was saved, but it was removed "
+                    "before it could be read back."
+                ),
+                uid=uid,
+                dashboard=dashboard.to_output(),
+            )
+        return Dashboard(saved)
 
 
 def setup_module_object():
@@ -775,6 +835,7 @@ def setup_module_object():
         mutually_exclusive=RestApiClient.mutually_exclusive()
         + OrgResource.mutually_exclusive()
         + [["path", "content", "dashboard_id"]],
+        required_by=FolderResource.required_by(),
         required_if=[
             ["state", "present", ["path", "content", "dashboard_id"], True],
             ["state", "absent", ["uid", "title"], True],
@@ -893,7 +954,7 @@ def do_export_state(dm: DashboardModule, result: dict, module: AnsibleModule):
                 if json.load(f) == existing.to_dict():
                     result["msg"] = f"Dashboard {label} already exported to {path}"
                     return
-        except (IOError, OSError) as e:
+        except OSError as e:
             module.fail_json(msg=f"Unable to read {path}: {to_native(e)}")
         except ValueError:
             # Not valid JSON, so it differs and is overwritten.
@@ -912,7 +973,7 @@ def do_export_state(dm: DashboardModule, result: dict, module: AnsibleModule):
         module.add_cleanup_file(tmp_path)
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(new_text)
-    except (IOError, OSError) as e:
+    except OSError as e:
         module.fail_json(msg=f"Unable to write {path}: {to_native(e)}")
     module.atomic_move(tmp_path, os.path.abspath(path))
 

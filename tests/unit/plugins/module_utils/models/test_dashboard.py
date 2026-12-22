@@ -173,11 +173,6 @@ def test_update_with_a_folder():
     assert existing.folder_uid == "infra"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="update only sets the existing uid when the uid key is missing",
-)
 @pytest.mark.parametrize("uid", [None, ""])
 def test_update_with_an_empty_uid(uid):
     existing = existing_dashboard()

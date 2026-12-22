@@ -228,6 +228,22 @@ class TestFolderFind:
         assert folders.get_by_uid_or_name(folder) == ROOT_FOLDER_UID
         assert api.calls() == []
 
+    @pytest.mark.parametrize("folder", ["General", "general"])
+    def test_subfolder_titled_general(self, api, folders, folder):
+        # Grafana answers a lookup of the uid "general" with the root folder.
+        api.route("GET", "/api/folders/general", {"uid": "general"})
+        api.route("GET", "/api/folders/General", status=404)
+        api.route("GET", SUBFOLDERS, [{"uid": "sub", "title": folder}])
+
+        assert folders.get_by_uid_or_name(folder, "parent") == "sub"
+
+    def test_subfolder_titled_general_missing(self, api, folders):
+        api.route("GET", "/api/folders/General", status=404)
+        api.route("GET", SUBFOLDERS, [])
+
+        with pytest.raises(GrafanaAPIError, match="in the folder with uid parent"):
+            folders.find("General", "parent")
+
     def test_uid_is_tried_first(self, api, folders):
         api.route("GET", "/api/folders/ops", {"uid": "ops", "title": "Operations"})
 

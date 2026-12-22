@@ -99,6 +99,11 @@ class TestArguments(ModuleTestCase):
                 id="org",
             ),
             pytest.param(
+                {"content": MODEL, "parent_folder": "p"},
+                "missing parameter(s) required by 'parent_folder': folder",
+                id="parent-folder",
+            ),
+            pytest.param(
                 {"content": MODEL, "timeout": 0},
                 "timeout must be at least 1 second, not 0",
                 id="timeout",
@@ -249,22 +254,22 @@ class TestSource(ModuleTestCase):
         assert message in self.fail(content=content)["msg"]
         assert api.calls() == []
 
-    @pytest.mark.xfail(
-        strict=True,
-        raises=UnicodeDecodeError,
-        reason="a file that is not UTF-8 crashes the module",
-    )
     def test_file_is_not_utf8(self, api, tmp_path):
         path = tmp_path / "dashboard.json"
         path.write_bytes(b'{"title": "caf\xe9"}')
 
-        assert str(path) in self.fail(path=str(path))["msg"]
+        assert self.fail(path=str(path))["msg"].startswith(
+            "Unable to read the dashboard file %s: 'utf-8' codec" % path
+        )
 
-    @pytest.mark.xfail(
-        strict=True,
-        raises=AttributeError,
-        reason="an empty dashboard_id passes required_if, then crashes the module",
-    )
+    def test_download_is_not_utf8(self, api, open_url):
+        open_url.return_value = MockResponse(b'{"title": "caf\xe9"}')
+
+        assert self.fail(path="http://example.com/d.json")["msg"].startswith(
+            "Unable to download the dashboard from http://example.com/d.json: "
+            "'utf-8' codec"
+        )
+
     def test_empty_dashboard_id(self, api):
         assert "dashboard_id" in self.fail(dashboard_id="")["msg"]
 
@@ -345,11 +350,9 @@ class TestInputs(ModuleTestCase):
             "Set them in the inputs option."
         )
 
-    @pytest.mark.xfail(
-        strict=True,
-        raises=AssertionError,
-        reason="inputs are replaced one after the other, also in replaced values",
-    )
+    def test_no_inputs_at_all(self, api):
+        assert self.model(api, {"h": "${HOST}"}, inputs={}) == dict(MODEL, h="${HOST}")
+
     def test_value_that_looks_like_a_placeholder(self, api):
         model = self.model(
             api,
@@ -466,11 +469,6 @@ class TestPresent(ModuleTestCase):
         assert result["changed"] is False
         assert result["uid"] == "dash1"
 
-    @pytest.mark.xfail(
-        strict=True,
-        raises=AssertionError,
-        reason="an empty uid in the dashboard JSON is compared with the real uid",
-    )
     @pytest.mark.parametrize("uid", [None, ""])
     def test_unchanged_with_an_empty_uid(self, api, uid):
         api.route("GET", SEARCH_PATH, [{"uid": "dash1", "title": "My Dashboard"}])
@@ -581,6 +579,35 @@ class TestPresent(ModuleTestCase):
 
         assert result["status"] == 412
         assert result["msg"].endswith(": version mismatch")
+
+    def test_removed_after_save_fails(self, api):
+        api.route("GET", DASH_PATH, status=404)
+        api.route("POST", SAVE_PATH, {"uid": "dash1"})
+
+        result = run_module(
+            grafana_dashboard.main, grafana_args(content=MODEL), expect_success=False
+        )
+
+        assert result["msg"] == (
+            "Dashboard My Dashboard was saved, but it was removed before it could "
+            "be read back."
+        )
+        assert result["uid"] == "dash1"
+        # The real fail_json can only return plain data.
+        assert json.loads(json.dumps(result["dashboard"]))["model"] == MODEL
+
+    def test_read_after_save_fails(self, api):
+        api.route("GET", DASH_PATH, status=404)
+        api.route("GET", DASH_PATH, status=403)
+        api.route("POST", SAVE_PATH, {"uid": "dash1"})
+
+        result = run_module(
+            grafana_dashboard.main, grafana_args(content=MODEL), expect_success=False
+        )
+
+        # Reported as it is, not as a removed dashboard.
+        assert result["status"] == 403
+        assert "Permission denied" in result["msg"]
 
     def test_lookup_fails(self, api):
         api.route("GET", DASH_PATH, status=500)

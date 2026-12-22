@@ -48,6 +48,7 @@ def test_folder_resource():
         "folder": {"type": "str"},
         "parent_folder": {"type": "str"},
     }
+    assert FolderResource.required_by() == {"parent_folder": "folder"}
 
 
 def test_argument_spec_is_a_new_dict():

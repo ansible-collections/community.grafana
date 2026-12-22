@@ -995,11 +995,13 @@ class DeprecatedOptionsMixin:
     def _deprecated_zabbix_options(self):
         p = self._deprecated_params
         json = {
-            "trends": True if p.get("trends") else None,
+            "trends": None,
             "username": p.get("zabbix_user"),
             # The old behavior sent the password in plain jsonData.
             "password": p.get("zabbix_password"),
         }
+        if p.get("trends") is not None:
+            json["trends"] = p.get("trends")
         return {}, json, {}
 
     def _deprecated_alertmanager_options(self):
@@ -1160,14 +1162,17 @@ class DatasourceModule(DeprecatedOptionsMixin, GrafanaRestModule):
         """
         Create the desired datasource in Grafana.
 
+        Fails the module if the datasource is gone when it is read back.
+
         Returns:
             The new Datasource, as Grafana now reports it.
 
         Raises:
-            GrafanaAPIError: Grafana refused the request.
+            GrafanaAPIError: Grafana refused the request, or the new datasource
+                could not be read back.
         """
         response = self.api.create(self.desired.to_payload())
-        created = Datasource(self.api.get_by_uid(response["datasource"]["uid"]))
+        created = self._read_back(response["datasource"]["uid"], self.desired)
 
         # Grafana makes the first datasource of an organization the default one,
         # whatever isDefault says, so set it again if needed.
@@ -1179,6 +1184,8 @@ class DatasourceModule(DeprecatedOptionsMixin, GrafanaRestModule):
         """
         Update a datasource in Grafana.
 
+        Fails the module if the datasource is gone when it is read back.
+
         Args:
             datasource: The datasource to save, as updated_from makes it.
 
@@ -1187,10 +1194,39 @@ class DatasourceModule(DeprecatedOptionsMixin, GrafanaRestModule):
 
         Raises:
             GrafanaAPIError: Grafana refused the update, for example because the
-                datasource changed since it was read.
+                datasource changed since it was read, or the saved datasource
+                could not be read back.
         """
         self.api.update(datasource.uid, datasource.to_payload())
-        return Datasource(self.api.get_by_uid(datasource.uid))
+        return self._read_back(datasource.uid, datasource)
+
+    def _read_back(self, uid: str, sent: Datasource):
+        """
+        Get a datasource that was just saved.
+
+        Fails the module if the datasource does not exist anymore.
+
+        Args:
+            uid: The uid of the saved datasource.
+            sent: The datasource that was saved, for the failure result.
+
+        Returns:
+            The saved Datasource, as Grafana now reports it.
+
+        Raises:
+            GrafanaAPIError: Grafana answered with an error other than HTTP 404.
+        """
+        saved = self.api.get_by_uid(uid)
+        if saved is None:
+            self.module.fail_json(
+                msg=(
+                    f"Datasource {sent.name} was saved, but it was removed before "
+                    "it could be read back."
+                ),
+                uid=uid,
+                datasource=sent.to_output(),
+            )
+        return Datasource(saved)
 
 
 def setup_module_object():

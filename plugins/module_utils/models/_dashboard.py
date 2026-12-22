@@ -216,7 +216,10 @@ class DesiredDashboard(Dashboard):
             meta = {"folderUid": "", "folderTitle": "General"}
         else:
             meta = dict(existing.meta)
-            model.setdefault("uid", existing.uid)
+            # update the UID if its None or an empty string (gaurd against
+            # bad user input)
+            if not self.uid:
+                model["uid"] = existing.uid
             model["id"] = existing.id
             model["version"] = (existing.version or 0) + 1
         meta.update(self.meta)

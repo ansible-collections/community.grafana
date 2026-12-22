@@ -153,6 +153,24 @@ class TestCreate(ModuleTestCase):
         assert result["datasource"]["isDefault"] is False
         assert api.sent("PUT", UID_PATH)[0].body["isDefault"] is False
 
+    def test_removed_after_create_fails(self, api):
+        api.route("GET", NAME_PATH, status=404)
+        api.route("POST", "/api/datasources", {"datasource": {"uid": DS_UID}})
+        api.route("GET", UID_PATH, status=404)
+
+        result = run_module(
+            grafana_datasource.main,
+            dict(DS_ARGS, secure_json_data={"pw": "hunter2"}),
+            expect_success=False,
+        )
+
+        assert result["msg"] == (
+            "Datasource prometheus ds was saved, but it was removed before it "
+            "could be read back."
+        )
+        assert result["uid"] == DS_UID
+        assert result["datasource"]["secureJsonData"] == {"pw": SENSITIVE_VALUE}
+
     def test_create_check_mode(self, api):
         api.route("GET", NAME_PATH, status=404)
 
@@ -241,6 +259,17 @@ class TestUpdate(ModuleTestCase):
         # Neither the name nor the url is set, so both keep their value.
         assert result["changed"] is False
         assert result["datasource"]["name"] == DS_NAME
+
+    def test_removed_after_update_fails(self, api):
+        api.route("GET", NAME_PATH, current_datasource(url="https://old.example.com"))
+        api.route("PUT", UID_PATH)
+        api.route("GET", UID_PATH, status=404)
+
+        result = run_module(grafana_datasource.main, DS_ARGS, expect_success=False)
+
+        assert "was saved, but it was removed" in result["msg"]
+        assert result["uid"] == DS_UID
+        assert result["datasource"]["url"] == "https://prometheus.example.com"
 
     def test_update_conflict_fails(self, api):
         api.route("GET", NAME_PATH, current_datasource(url="https://old.example.com"))
@@ -756,10 +785,18 @@ class TestDeprecatedOptions:
             self.TLS_OFF, trends=True, username="z", password="zp"
         )
 
-    def test_zabbix_without_trends(self):
+    def test_zabbix_trends_off(self):
+        # Sent as false, because jsonData is merged into the existing one.
         result = desired(
             dict(DS_ARGS, ds_type="alexanderzobnin-zabbix-datasource", trends=False),
-            datasource=current_datasource(),
+            datasource=current_datasource(jsonData={"trends": True}),
+        )
+
+        assert result["jsonData"]["trends"] is False
+
+    def test_zabbix_trends_not_set(self):
+        result = desired(
+            dict(DS_ARGS, ds_type="alexanderzobnin-zabbix-datasource"),
         )
 
         assert "trends" not in result["jsonData"]
