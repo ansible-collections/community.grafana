@@ -124,7 +124,7 @@
           - org_delete.diff.before.uid == org_create.datasource.uid
           - org_delete_idem is not changed
           - org_main_after_delete_info.datasources | length == 1
-          - org_main_after_delete_info.datasources[0].uid == org_main_create.datasource.uid
+          - (org_main_after_delete_info.datasources.values() | first).uid == org_main_create.datasource.uid
 
   always:
     - name: Clean up datasource in org 1

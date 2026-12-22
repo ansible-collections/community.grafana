@@ -7,6 +7,9 @@ import pytest
 from ansible_collections.community.grafana.plugins.module_utils._sanitize import (
     SENSITIVE_VALUE,
 )
+from ansible_collections.community.grafana.plugins.module_utils.models._datasource import (
+    Datasource,
+)
 from ansible_collections.community.grafana.plugins.modules import grafana_datasource
 from ansible_collections.community.grafana.plugins.modules.grafana_datasource import (
     DatasourceModule,
@@ -62,12 +65,12 @@ def datasource_module(module_args, datasource=None):
     dm = DatasourceModule.__new__(DatasourceModule)
     dm.module = module
     dm.params = module.params
-    dm.datasource = datasource
+    dm.existing_ds = Datasource(datasource) if datasource else None
     return dm
 
 
 def desired(module_args, datasource=None):
-    return datasource_module(module_args, datasource).get_desired_state()
+    return datasource_module(module_args, datasource)._resolve_desired().to_dict()
 
 
 @pytest.fixture
@@ -150,6 +153,24 @@ class TestCreate(ModuleTestCase):
         assert result["datasource"]["isDefault"] is False
         assert api.sent("PUT", UID_PATH)[0].body["isDefault"] is False
 
+    def test_removed_after_create_fails(self, api):
+        api.route("GET", NAME_PATH, status=404)
+        api.route("POST", "/api/datasources", {"datasource": {"uid": DS_UID}})
+        api.route("GET", UID_PATH, status=404)
+
+        result = run_module(
+            grafana_datasource.main,
+            dict(DS_ARGS, secure_json_data={"pw": "hunter2"}),
+            expect_success=False,
+        )
+
+        assert result["msg"] == (
+            "Datasource prometheus ds was saved, but it was removed before it "
+            "could be read back."
+        )
+        assert result["uid"] == DS_UID
+        assert result["datasource"]["secureJsonData"] == {"pw": SENSITIVE_VALUE}
+
     def test_create_check_mode(self, api):
         api.route("GET", NAME_PATH, status=404)
 
@@ -216,6 +237,53 @@ class TestUpdate(ModuleTestCase):
         # Read only fields are not sent back.
         for field in ("id", "orgId", "typeLogoUrl", "readOnly", "secureJsonFields"):
             assert field not in put
+
+    def test_rename_by_uid(self, api):
+        api.route("GET", UID_PATH, current_datasource(name="old name"))
+        api.route("PUT", UID_PATH)
+        api.route("GET", UID_PATH, current_datasource())
+
+        result = run_module(grafana_datasource.main, dict(DS_ARGS, uid=DS_UID))
+
+        assert result["changed"] is True
+        assert result["diff"]["before"]["name"] == "old name"
+        assert result["datasource"]["name"] == DS_NAME
+        assert api.sent("PUT", UID_PATH)[0].body["name"] == DS_NAME
+
+    def test_update_by_uid_without_name(self, api):
+        api.route("GET", UID_PATH, current_datasource())
+        args = grafana_args(uid=DS_UID, ds_type="prometheus")
+
+        result = run_module(grafana_datasource.main, args)
+
+        # Neither the name nor the url is set, so both keep their value.
+        assert result["changed"] is False
+        assert result["datasource"]["name"] == DS_NAME
+
+    def test_removed_after_update_fails(self, api):
+        api.route("GET", NAME_PATH, current_datasource(url="https://old.example.com"))
+        api.route("PUT", UID_PATH)
+        api.route("GET", UID_PATH, status=404)
+
+        result = run_module(grafana_datasource.main, DS_ARGS, expect_success=False)
+
+        assert "was saved, but it was removed" in result["msg"]
+        assert result["uid"] == DS_UID
+        assert result["datasource"]["url"] == "https://prometheus.example.com"
+
+    def test_update_conflict_fails(self, api):
+        api.route("GET", NAME_PATH, current_datasource(url="https://old.example.com"))
+        api.route(
+            "PUT",
+            UID_PATH,
+            {"message": "Datasource has already been updated by someone else"},
+            status=409,
+        )
+
+        result = run_module(grafana_datasource.main, DS_ARGS, expect_success=False)
+
+        assert result["status"] == 409
+        assert "already been updated by someone else" in result["msg"]
 
     def test_update_check_mode(self, api):
         api.route("GET", NAME_PATH, current_datasource(url="https://old.example.com"))
@@ -395,6 +463,17 @@ class TestDelete(ModuleTestCase):
         assert result["datasource"] is None
         assert result["msg"] == "Datasource prometheus ds does not exist."
 
+    def test_delete_fails(self, api):
+        api.route("GET", NAME_PATH, current_datasource())
+        api.route("DELETE", UID_PATH, {"message": "read-only"}, status=403)
+
+        result = run_module(
+            grafana_datasource.main, dict(DS_ARGS, state="absent"), expect_success=False
+        )
+
+        assert result["status"] == 403
+        assert result["method"] == "DELETE"
+
     def test_uid_not_found_does_not_delete_by_name(self, api):
         api.route("GET", UID_PATH, status=404)
         api.route("GET", NAME_PATH, current_datasource(uid="other"))
@@ -454,6 +533,13 @@ class TestConnection(ModuleTestCase):
         assert result["status"] == 500
         assert result["method"] == "GET"
 
+    def test_timeout_below_one_fails(self, api):
+        result = run_module(
+            grafana_datasource.main, dict(DS_ARGS, timeout=0), expect_success=False
+        )
+
+        assert result["msg"] == "timeout must be at least 1 second, not 0"
+
     @pytest.mark.parametrize(
         "args, message",
         [
@@ -463,9 +549,19 @@ class TestConnection(ModuleTestCase):
             pytest.param(
                 grafana_args(ds_type="prometheus"), "one of the following", id="name"
             ),
+            pytest.param(
+                dict(DS_ARGS, tls_client_cert="cert"),
+                "parameters are required together: tls_client_cert, tls_client_key",
+                id="tls-key",
+            ),
+            pytest.param(
+                dict(DS_ARGS, tls_ca_cert="ca", tls_skip_verify=True),
+                "mutually exclusive: tls_ca_cert|tls_skip_verify",
+                id="tls-ca-and-skip",
+            ),
         ],
     )
-    def test_required_options(self, args, message):
+    def test_invalid_options(self, args, message):
         result = run_module(grafana_datasource.main, args, expect_success=False)
 
         assert message in result["msg"]
@@ -689,10 +785,18 @@ class TestDeprecatedOptions:
             self.TLS_OFF, trends=True, username="z", password="zp"
         )
 
-    def test_zabbix_without_trends(self):
+    def test_zabbix_trends_off(self):
+        # Sent as false, because jsonData is merged into the existing one.
         result = desired(
             dict(DS_ARGS, ds_type="alexanderzobnin-zabbix-datasource", trends=False),
-            datasource=current_datasource(),
+            datasource=current_datasource(jsonData={"trends": True}),
+        )
+
+        assert result["jsonData"]["trends"] is False
+
+    def test_zabbix_trends_not_set(self):
+        result = desired(
+            dict(DS_ARGS, ds_type="alexanderzobnin-zabbix-datasource"),
         )
 
         assert "trends" not in result["jsonData"]
@@ -770,54 +874,3 @@ class TestDeprecatedOptions:
 
         assert result["jsonData"] == {}
         assert result["secureJsonData"] == {}
-
-
-class TestDiff:
-    def test_get_diff(self):
-        ds = current_datasource(
-            secureJsonFields={"a": True, "b": False}, password="plain"
-        )
-
-        diff = DatasourceModule.get_diff(ds, None)
-
-        assert diff["after"] is None
-        before = diff["before"]
-        assert before["secureJsonFields"] == ["a"]
-        assert before["uid"] == DS_UID
-        assert "id" not in before
-        assert "password" not in before
-
-    def test_get_diff_payload(self):
-        diff = DatasourceModule.get_diff(
-            None, {"name": "x", "secureJsonData": {"pw": "secret"}}
-        )
-
-        assert diff == {
-            "before": None,
-            "after": {"name": "x", "secureJsonFields": ["pw"]},
-        }
-
-    def test_update_diff_without_datasource(self):
-        dm = datasource_module(DS_ARGS)
-
-        changed, diff = dm.get_update_diff({"name": "x"})
-
-        assert changed is True
-        assert diff["before"] is None
-
-    def test_update_payload_with_existing(self):
-        dm = datasource_module(DS_ARGS, datasource=current_datasource())
-        other = current_datasource(uid="zzz", version=9, jsonData={"k": "v"})
-
-        payload = dm.get_update_payload(existing=other)
-
-        assert payload["uid"] == "zzz"
-        assert payload["version"] == 9
-        assert payload["jsonData"] == {"k": "v"}
-
-    def test_update_payload_without_version(self):
-        existing = current_datasource()
-        del existing["version"]
-        dm = datasource_module(DS_ARGS, datasource=existing)
-
-        assert "version" not in dm.get_update_payload()

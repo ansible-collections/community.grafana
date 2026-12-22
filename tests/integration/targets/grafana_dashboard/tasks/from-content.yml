@@ -1,0 +1,175 @@
+---
+# Create and update a dashboard from the content option. The content has no
+# uid and no folder is set, so the dashboard is found by its title in every
+# folder.
+- name: Test a dashboard from content
+  block:
+    ###########################################################################
+    # Create from a dictionary
+    ###########################################################################
+    - name: Create dashboard from content - check mode
+      register: content_create_check
+      check_mode: true
+      diff: true
+      community.grafana.grafana_dashboard: &content_create_args
+        content:
+          title: content dashboard
+          tags: [content]
+          panels: []
+
+    - name: Look up dashboard after check mode create from content
+      register: content_create_check_info
+      community.grafana.grafana_dashboard_info:
+        title: content dashboard
+
+    - name: Create dashboard from content
+      register: content_create
+      community.grafana.grafana_dashboard: *content_create_args
+
+    - name: Create dashboard from content - idempotency
+      register: content_create_idem
+      community.grafana.grafana_dashboard: *content_create_args
+
+    - name: Create dashboard from content - check mode idempotency
+      register: content_create_idem_check
+      check_mode: true
+      community.grafana.grafana_dashboard: *content_create_args
+
+    - name: Create dashboard from content given as a JSON string - idempotency
+      register: content_string_idem
+      community.grafana.grafana_dashboard:
+        content: '{"title": "content dashboard", "tags": ["content"], "panels": []}'
+
+    - name: Check create dashboard from content
+      ansible.builtin.assert:
+        that:
+          - content_create_check is changed
+          - content_create_check.msg == 'Dashboard content dashboard created'
+          # Grafana generates the uid when the dashboard is created.
+          - content_create_check.uid is none
+          - content_create_check.diff.before is none
+          - "'uid' not in content_create_check.diff.after.model"
+          - content_create_check_info.dashboards | length == 0
+
+          - content_create is changed
+          - content_create.msg == 'Dashboard content dashboard created'
+          - content_create.uid is string
+          - content_create.uid | length > 0
+          - content_create.dashboard.title == 'content dashboard'
+          - content_create.dashboard.tags == ['content']
+          - content_create.dashboard.version == 1
+
+          - content_create_idem is not changed
+          - content_create_idem.uid == content_create.uid
+          - content_create_idem.msg == 'Dashboard content dashboard unchanged'
+
+          - content_create_idem_check is not changed
+
+          - content_string_idem is not changed
+          - content_string_idem.uid == content_create.uid
+
+    ###########################################################################
+    # Update from a JSON string
+    ###########################################################################
+    - name: Update dashboard from content - check mode
+      register: content_update_check
+      check_mode: true
+      diff: true
+      community.grafana.grafana_dashboard: &content_update_args
+        content: >-
+          {"title": "content dashboard", "tags": ["content"],
+           "panels": [{"id": 1, "type": "text", "title": "Notes",
+                       "gridPos": {"h": 4, "w": 12, "x": 0, "y": 0}}]}
+
+    - name: Look up dashboard after check mode update from content
+      register: content_update_check_info
+      community.grafana.grafana_dashboard_info:
+        uid: "{{ content_create.uid }}"
+
+    - name: Update dashboard from content
+      register: content_update
+      community.grafana.grafana_dashboard: *content_update_args
+
+    - name: Update dashboard from content - idempotency
+      register: content_update_idem
+      community.grafana.grafana_dashboard: *content_update_args
+
+    - name: Update dashboard from content - check mode idempotency
+      register: content_update_idem_check
+      check_mode: true
+      community.grafana.grafana_dashboard: *content_update_args
+
+    - name: Check update dashboard from content
+      ansible.builtin.assert:
+        that:
+          - content_update_check is changed
+          - content_update_check.msg == 'Dashboard content dashboard updated'
+          - content_update_check.uid == content_create.uid
+          - content_update_check.diff.before.model.panels == []
+          - content_update_check.diff.after.model.panels[0].title == 'Notes'
+          # The generated uid is not shown as a change.
+          - content_update_check.diff.before.model.uid == content_create.uid
+          - content_update_check.diff.after.model.uid == content_create.uid
+          - (content_update_check_info.dashboards.values() | first).model.panels == []
+
+          - content_update is changed
+          - content_update.uid == content_create.uid
+          - content_update.dashboard.version == 2
+          - content_update.dashboard.model.panels[0].title == 'Notes'
+
+          - content_update_idem is not changed
+          - content_update_idem.dashboard.version == 2
+
+          - content_update_idem_check is not changed
+
+    - name: Delete dashboard created from content
+      ansible.builtin.include_tasks: delete-dashboard.yml
+      vars:
+        uid_to_delete: "{{ content_create.uid }}"
+
+    ###########################################################################
+    # A Grafana resource whose spec is a classic dashboard
+    ###########################################################################
+    - name: Create dashboard from a v1beta1 resource - check mode
+      register: resource_create_check
+      check_mode: true
+      community.grafana.grafana_dashboard: &resource_create_args
+        content:
+          apiVersion: dashboard.grafana.app/v1beta1
+          kind: Dashboard
+          metadata:
+            name: resource-dashboard
+          spec:
+            title: resource dashboard
+            panels: []
+
+    - name: Create dashboard from a v1beta1 resource
+      register: resource_create
+      community.grafana.grafana_dashboard: *resource_create_args
+
+    - name: Create dashboard from a v1beta1 resource - idempotency
+      register: resource_create_idem
+      community.grafana.grafana_dashboard: *resource_create_args
+
+    - name: Create dashboard from a v1beta1 resource - check mode idempotency
+      register: resource_create_idem_check
+      check_mode: true
+      community.grafana.grafana_dashboard: *resource_create_args
+
+    - name: Check create dashboard from a v1beta1 resource
+      ansible.builtin.assert:
+        that:
+          - resource_create_check is changed
+          - resource_create_check.uid == 'resource-dashboard'
+          - resource_create is changed
+          # The uid comes from metadata.name.
+          - resource_create.uid == 'resource-dashboard'
+          - resource_create.dashboard.title == 'resource dashboard'
+          - "'apiVersion' not in resource_create.dashboard.model"
+          - resource_create_idem is not changed
+          - resource_create_idem_check is not changed
+
+    - name: Delete dashboard created from a resource
+      ansible.builtin.include_tasks: delete-dashboard.yml
+      vars:
+        uid_to_delete: resource-dashboard

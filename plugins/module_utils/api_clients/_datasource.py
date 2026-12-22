@@ -15,61 +15,20 @@ from __future__ import absolute_import, division, print_function
 
 __metaclass__ = type
 
-from urllib.parse import quote
-
-from ._client import GrafanaAPIError, GrafanaNotFoundError
-
-
-def _uid_path(uid):
-    return f"/api/datasources/uid/{quote(uid, safe='')}"
+from ._client import GrafanaAPIError
+from ._api import GrafanaApi
 
 
-class DatasourceAPI:
+class DatasourceAPI(GrafanaApi):
     """API calls for datasources in the client's active organization."""
 
-    def __init__(self, client):
-        self.client = client
+    GET_BY_UID_PATH = "/api/datasources/uid/"
+    GET_BY_NAME_PATH = "/api/datasources/name/"
+    LIST_PATH = "/api/datasources"
 
-    def get_by_uid(self, uid):
-        """Return the datasource with this uid, or None if it does not exist."""
-        return self._get_or_none(_uid_path(uid))
-
-    def get_by_name(self, name):
-        """Return the datasource with this exact name, or None if it does not exist."""
-        return self._get_or_none(f"/api/datasources/name/{quote(name, safe='')}")
-
-    def _get_or_none(self, path):
-        try:
-            return self.client.request("GET", path)
-        except GrafanaNotFoundError:
-            return None
-
-    def list(self):
+    def get_health(self, uid: str):
         """
-        Return every datasource the caller can read in the active organization.
-
-        Grafana's list returns fewer fields than a lookup by uid: it leaves out
-        version, secureJsonFields, basicAuthUser and withCredentials, among others.
-        """
-        return self.client.request("GET", "/api/datasources") or []
-
-    def create(self, payload):
-        """Create a datasource and return Grafana's response."""
-        return self.client.request("POST", "/api/datasources", data=payload)
-
-    def update(self, uid, payload):
-        """Replace the datasource with this uid and return Grafana's response."""
-        return self.client.request("PUT", _uid_path(uid), data=payload)
-
-    def delete(self, uid):
-        try:
-            return self.client.request("DELETE", _uid_path(uid))
-        except GrafanaNotFoundError:
-            return None
-
-    def health(self, uid):
-        """
-        Run the datasource's health check and return its status and message.
+        Run the health check of a datasource.
 
         Grafana answers a failed check with HTTP 400 and the same body as a
         successful one, so that is read as a result, not an error. Any other
@@ -77,13 +36,18 @@ class DatasourceAPI:
         reported in the result instead of raised, so one datasource cannot stop
         the others from being reported.
 
-        Only status and message are returned: details is free form and set by
-        the plugin.
+        Args:
+            uid: The uid of the datasource.
+
+        Returns:
+            A dict with the status and message of the check. The status is
+            UNKNOWN if the check could not be run. Grafana's details field is
+            left out, because it is free form and set by the plugin.
         """
         try:
-            response = self.client.request("GET", f"{_uid_path(uid)}/health")
-        except GrafanaNotFoundError:
-            response = None
+            response = self._get_or_none(
+                f"{self._format_path('GET_BY_UID_PATH', uid)}/health"
+            )
         except GrafanaAPIError as e:
             response = e.json
             if not (isinstance(response, dict) and "status" in response):
@@ -97,6 +61,7 @@ class DatasourceAPI:
                 "message": "Grafana returned no health check result for this "
                 "datasource. Its plugin may not support health checks.",
             }
+
         return {
             "status": response.get("status", "UNKNOWN"),
             "message": response.get("message", ""),

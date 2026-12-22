@@ -1,0 +1,82 @@
+---
+# Dashboards managed by a user who cannot read every folder. Grafana answers
+# such users with 403, not 404, for a folder uid that does not exist, so a
+# folder given by its title must still be found.
+- name: Test dashboards managed by an Editor
+  vars:
+    editor_auth: &editor_auth
+      grafana_user: dt-editor
+      grafana_password: dt-editor-password
+  block:
+    - name: Create the Editor user
+      community.grafana.grafana_user:
+        name: dt-editor
+        login: dt-editor
+        email: dt-editor@example.com
+        password: dt-editor-password
+
+    - name: Make the user an Editor of the default organization
+      community.grafana.grafana_organization_user:
+        login: dt-editor
+        role: editor
+
+    - name: Create a folder for the Editor
+      community.grafana.grafana_folder:
+        title: dashboard-test-editor
+        uid: dt-editor
+
+    - name: Create a dashboard in a folder given by its title, as an Editor
+      register: editor_create
+      community.grafana.grafana_dashboard: &editor_create_args
+        <<: *editor_auth
+        folder: dashboard-test-editor
+        content:
+          uid: dt-editor-dash
+          title: editor dashboard
+          panels: []
+
+    - name: Create a dashboard in a folder given by its title, as an Editor - idempotency
+      register: editor_create_idem
+      community.grafana.grafana_dashboard: *editor_create_args
+
+    - name: Look up dashboards in a folder given by its title, as an Editor
+      register: editor_info
+      community.grafana.grafana_dashboard_info:
+        <<: *editor_auth
+        folder: dashboard-test-editor
+
+    - name: Folder title that does not exist, as an Editor
+      register: editor_missing_folder
+      ignore_errors: true
+      community.grafana.grafana_dashboard:
+        <<: *editor_auth
+        folder: dashboard-test-no-such-folder
+        content:
+          uid: dt-editor-missing
+          title: editor missing folder
+          panels: []
+
+    - name: Delete the dashboard, as an Editor
+      register: editor_delete
+      community.grafana.grafana_dashboard:
+        <<: *editor_auth
+        state: absent
+        folder: dashboard-test-editor
+        title: editor dashboard
+
+    - name: Check dashboards managed by an Editor
+      ansible.builtin.assert:
+        that:
+          - editor_create is changed
+          - editor_create.dashboard.folderUid == 'dt-editor'
+          - editor_create_idem is not changed
+          - editor_info.dashboards | list | sort == ['dt-editor-dash']
+          - editor_missing_folder is failed
+          - editor_missing_folder.msg is search("'dashboard-test-no-such-folder' does not exist")
+          - editor_delete is changed
+
+  always:
+    - name: Delete the Editor user
+      community.grafana.grafana_user:
+        login: dt-editor
+        state: absent

@@ -17,7 +17,9 @@
     # These only cover create and update with the deprecated options. Remove
     # them together with those options in community.grafana 4.0.0.
     - name: Include datasource type task files
-      ansible.builtin.include_tasks: "{{ item }}.yml"
+      ansible.builtin.include_tasks: "{{ _task_file_name }}.yml"
+      loop_control:
+        loop_var: _task_file_name
       loop:
         - alertmanager
         - elastic
@@ -32,7 +34,9 @@
 
     # The main tests for the module.
     - name: Include main task files
-      ansible.builtin.include_tasks: "{{ item }}.yml"
+      ansible.builtin.include_tasks: "{{ _task_file_name }}.yml"
+      loop_control:
+        loop_var: _task_file_name
       loop:
         - org
         - primary

@@ -1,0 +1,175 @@
+---
+# state=export writes a dashboard to a file.
+- name: Test dashboard export
+  vars:
+    export_path: "{{ dashboard_tmp.path }}/dashboard_export.json"
+  block:
+    - name: Create dashboard to export
+      register: export_source
+      community.grafana.grafana_dashboard:
+        path: "{{ dashboard_tmp.path }}/dashboard.json"
+
+    ###########################################################################
+    # A dashboard that does not exist
+    ###########################################################################
+    - name: Export dashboard that does not exist - check mode
+      register: export_missing_check
+      check_mode: true
+      community.grafana.grafana_dashboard: &export_missing_args
+        state: export
+        path: "{{ export_path }}"
+        uid: "090909090"
+
+    - name: Export dashboard that does not exist
+      register: export_missing
+      community.grafana.grafana_dashboard: *export_missing_args
+
+    - name: Look for a file exported for a dashboard that does not exist
+      register: export_missing_file
+      ansible.builtin.stat:
+        path: "{{ export_path }}"
+
+    - name: Check export dashboard that does not exist
+      ansible.builtin.assert:
+        that:
+          - export_missing_check is not changed
+          - export_missing_check.uid == '090909090'
+          - export_missing_check.msg == 'Dashboard with uid 090909090 does not exist.'
+          - export_missing is not changed
+          - export_missing is not failed
+          - export_missing.uid == '090909090'
+          - export_missing.msg == 'Dashboard with uid 090909090 does not exist.'
+          - not export_missing_file.stat.exists
+
+    ###########################################################################
+    # Export
+    ###########################################################################
+    - name: Export dashboard - check mode
+      register: export_check
+      check_mode: true
+      diff: true
+      community.grafana.grafana_dashboard: &export_args
+        state: export
+        path: "{{ export_path }}"
+        uid: "{{ export_source.uid }}"
+
+    - name: Look for the exported file after check mode export
+      register: export_check_file
+      ansible.builtin.stat:
+        path: "{{ export_path }}"
+
+    - name: Export dashboard
+      register: export
+      community.grafana.grafana_dashboard: *export_args
+
+    - name: Export dashboard - idempotency
+      register: export_idem
+      community.grafana.grafana_dashboard: *export_args
+
+    - name: Export dashboard - check mode idempotency
+      register: export_idem_check
+      check_mode: true
+      community.grafana.grafana_dashboard: *export_args
+
+    - name: Export dashboard found by title - idempotency
+      register: export_title_idem
+      community.grafana.grafana_dashboard:
+        state: export
+        path: "{{ export_path }}"
+        title: test
+
+    - name: Load the exported file
+      ansible.builtin.set_fact:
+        exported_lines: "{{ lookup('ansible.builtin.file', export_path).splitlines() }}"
+        exported: "{{ lookup('ansible.builtin.file', export_path) | from_json }}"
+
+    - name: Check export dashboard
+      ansible.builtin.assert:
+        that:
+          - export_check is changed
+          - export_check.uid == export_source.uid
+          - export_check.msg == 'Dashboard test exported to ' ~ export_path
+          # Export has no diff, even in diff mode.
+          - export_check.diff is not defined
+          - not export_check_file.stat.exists
+
+          - export is changed
+          - export.uid == export_source.uid
+          - export.msg == 'Dashboard test exported to ' ~ export_path
+          - export.dashboard.uid == export_source.uid
+
+          - export_idem is not changed
+          - export_idem.msg == 'Dashboard test already exported to ' ~ export_path
+          - export_idem.diff is not defined
+
+          - export_idem_check is not changed
+          - export_title_idem is not changed
+
+          # The file holds formatted JSON with the dashboard and its metadata.
+          - exported_lines | length >= 2
+          - exported_lines[0] == '{'
+          - exported_lines[-1] == '}'
+          - exported.dashboard.uid == export_source.uid
+          - exported.dashboard.title == 'test'
+          - exported.meta.folderTitle == 'General'
+
+    - name: Import the exported file - idempotency
+      register: export_reimport
+      community.grafana.grafana_dashboard:
+        path: "{{ export_path }}"
+
+    - name: Check import the exported file
+      ansible.builtin.assert:
+        that:
+          - export_reimport is not changed
+          - export_reimport.uid == export_source.uid
+
+    ###########################################################################
+    # Export again after the dashboard changed
+    ###########################################################################
+    - name: Change the exported dashboard
+      register: export_change
+      community.grafana.grafana_dashboard:
+        path: "{{ dashboard_tmp.path }}/dashboard.json"
+        title: test exported
+
+    - name: Export changed dashboard - check mode
+      register: export_changed_check
+      check_mode: true
+      diff: true
+      community.grafana.grafana_dashboard: *export_args
+
+    - name: Load the exported file after check mode export
+      ansible.builtin.set_fact:
+        exported_after_check: "{{ lookup('ansible.builtin.file', export_path) | from_json }}"
+
+    - name: Export changed dashboard
+      register: export_changed
+      community.grafana.grafana_dashboard: *export_args
+
+    - name: Export changed dashboard - idempotency
+      register: export_changed_idem
+      community.grafana.grafana_dashboard: *export_args
+
+    - name: Export changed dashboard - check mode idempotency
+      register: export_changed_idem_check
+      check_mode: true
+      community.grafana.grafana_dashboard: *export_args
+
+    - name: Check export changed dashboard
+      ansible.builtin.assert:
+        that:
+          - export_change is changed
+          - export_changed_check is changed
+          - export_changed_check.diff is not defined
+          - exported_after_check.dashboard.title == 'test'
+          - export_changed is changed
+          - export_changed.msg == 'Dashboard test exported exported to ' ~ export_path
+          - (lookup('ansible.builtin.file', export_path) | from_json).dashboard.title == 'test exported'
+          - export_changed_idem is not changed
+          - export_changed_idem_check is not changed
+
+    - name: Delete exported dashboard
+      ansible.builtin.include_tasks: delete-dashboard.yml
+      vars:
+        uid_to_delete: "{{ export_source.uid }}"

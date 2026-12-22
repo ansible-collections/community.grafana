@@ -15,6 +15,12 @@ class RestApiClient:
 
     @staticmethod
     def argument_spec():
+        """
+        Get the argument spec of the connection options.
+
+        Returns:
+            A new dict, which the caller can update with its own options.
+        """
         return dict(
             url=dict(aliases=["grafana_url"], type="str", required=True),
             url_username=dict(aliases=["grafana_user"], type="str", default="admin"),
@@ -26,6 +32,7 @@ class RestApiClient:
             validate_certs=dict(type="bool", default=True),
             client_cert=dict(type="path"),
             client_key=dict(type="path"),
+            timeout=dict(type="int", default=10),
         )
 
     @staticmethod
@@ -54,3 +61,28 @@ class OrgResource:
     @staticmethod
     def mutually_exclusive():
         return [["org_id", "org_name"]]
+
+
+class FolderResource:
+    """
+    Options for resources that belong in a Grafana folder.
+
+    Documented by the community.grafana.folder_resource doc fragment.
+    """
+
+    @staticmethod
+    def argument_spec():
+        """
+        Get the argument spec of the folder options.
+
+        Returns:
+            A new dict, which the caller can update with its own options.
+        """
+        return dict(
+            folder=dict(type="str"),
+            parent_folder=dict(type="str"),
+        )
+
+    @staticmethod
+    def required_by():
+        return {"parent_folder": "folder"}

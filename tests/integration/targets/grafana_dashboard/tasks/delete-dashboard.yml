@@ -1,52 +1,63 @@
 ---
-- name: Delete dashboard | check mode | dashboard exists
-  community.grafana.grafana_dashboard:
-    state: absent
-    uid: "{{ uid_to_delete }}"
+# Delete the dashboard with the uid uid_to_delete, found by uid. Extra module
+# options, such as org_name, can be passed in delete_extra_args.
+- name: Delete dashboard {{ uid_to_delete }} - check mode
+  register: delete_check
   check_mode: true
-  register: dd_result1
-- name: Check delete dashboard | check mode | dashboard exists
-  ansible.builtin.assert:
-    that:
-      - dd_result1.failed == false
-      - dd_result1.changed == true
-      - dd_result1.msg == 'Dashboard ' ~ dd_result1.uid ~ ' will be deleted'
-
-- name: Delete dashboard | run mode | dashboard exists
-  community.grafana.grafana_dashboard:
+  diff: true
+  community.grafana.grafana_dashboard: &delete_args
     state: absent
     uid: "{{ uid_to_delete }}"
-  check_mode: false
-  register: dd_result2
-- name: Check delete dashboard | run mode | dashboard exists
-  ansible.builtin.assert:
-    that:
-      - dd_result2.failed == false
-      - dd_result2.changed == true
-      - dd_result2.msg == 'Dashboard ' ~ dd_result2.uid ~ ' deleted'
+    org_name: "{{ delete_org_name | default(omit) }}"
 
-- name: Delete dashboard | check mode | dashboard does not exist
-  community.grafana.grafana_dashboard:
-    state: absent
+- name: Look up dashboard {{ uid_to_delete }} after check mode delete
+  register: delete_check_info
+  community.grafana.grafana_dashboard_info:
     uid: "{{ uid_to_delete }}"
+    org_name: "{{ delete_org_name | default(omit) }}"
+
+- name: Delete dashboard {{ uid_to_delete }}
+  register: delete
+  community.grafana.grafana_dashboard: *delete_args
+
+- name: Delete dashboard {{ uid_to_delete }} - idempotency
+  register: delete_idem
+  community.grafana.grafana_dashboard: *delete_args
+
+- name: Delete dashboard {{ uid_to_delete }} - check mode idempotency
+  register: delete_idem_check
   check_mode: true
-  register: dd_result1
-- name: Check delete dashboard | check mode | dashboard does not exist
-  ansible.builtin.assert:
-    that:
-      - dd_result1.failed == false
-      - dd_result1.changed == false
-      - dd_result1.msg == 'Dashboard ' ~ dd_result1.uid ~ ' does not exist.'
+  community.grafana.grafana_dashboard: *delete_args
 
-- name: Delete dashboard | run mode | dashboard does not exist
-  community.grafana.grafana_dashboard:
-    state: absent
+- name: Look up dashboard {{ uid_to_delete }} after delete
+  register: delete_info
+  community.grafana.grafana_dashboard_info:
     uid: "{{ uid_to_delete }}"
-  check_mode: false
-  register: dd_result2
-- name: Check delete dashboard | run mode | dashboard does not exist
+    org_name: "{{ delete_org_name | default(omit) }}"
+
+- name: Check delete dashboard {{ uid_to_delete }}
   ansible.builtin.assert:
     that:
-      - dd_result2.failed == false
-      - dd_result2.changed == false
-      - dd_result2.msg == 'Dashboard ' ~ dd_result2.uid ~ ' does not exist.'
+      - delete_check is changed
+      - delete_check.uid == uid_to_delete
+      - delete_check.dashboard is none
+      - delete_check.diff.before.model.uid == uid_to_delete
+      - delete_check.diff.after is none
+      - delete_check_info.dashboards | length == 1
+
+      - delete is changed
+      - delete.uid == uid_to_delete
+      - delete.msg == 'Dashboard ' ~ (delete_check_info.dashboards.values() | first).title ~ ' deleted'
+      - delete.dashboard is none
+      - delete.diff.before.model.uid == uid_to_delete
+      - delete.diff.after is none
+
+      - delete_idem is not changed
+      - delete_idem.msg == 'Dashboard with uid ' ~ uid_to_delete ~ ' does not exist.'
+      - delete_idem.dashboard is none
+      - delete_idem.diff is not defined
+
+      - delete_idem_check is not changed
+      - delete_idem_check.msg == 'Dashboard with uid ' ~ uid_to_delete ~ ' does not exist.'
+
+      - delete_info.dashboards | length == 0

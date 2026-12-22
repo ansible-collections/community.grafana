@@ -1,0 +1,57 @@
+---
+# Create a dashboard downloaded from a URL. The dashboard JSON has the uid
+# 000000012.
+- name: Test a dashboard from a URL
+  block:
+    - name: Create dashboard from URL - check mode
+      register: url_create_check
+      check_mode: true
+      diff: true
+      community.grafana.grafana_dashboard: &url_create_args
+        dashboard_url: https://grafana.com/api/dashboards/6098/revisions/1/download
+        commit_message: Created by Ansible
+
+    - name: Look up dashboard after check mode create from URL
+      register: url_create_check_info
+      community.grafana.grafana_dashboard_info:
+        uid: "000000012"
+
+    - name: Create dashboard from URL
+      register: url_create
+      community.grafana.grafana_dashboard: *url_create_args
+
+    - name: Create dashboard from URL - idempotency
+      register: url_create_idem
+      community.grafana.grafana_dashboard: *url_create_args
+
+    - name: Create dashboard from URL - check mode idempotency
+      register: url_create_idem_check
+      check_mode: true
+      community.grafana.grafana_dashboard: *url_create_args
+
+    - name: Check create dashboard from URL
+      ansible.builtin.assert:
+        that:
+          - url_create_check is changed
+          - url_create_check.msg == 'Dashboard Zabbix Host Status created'
+          - url_create_check.uid == '000000012'
+          - url_create_check.diff.before is none
+          - url_create_check_info.dashboards | length == 0
+
+          - url_create is changed
+          - url_create.msg == 'Dashboard Zabbix Host Status created'
+          - url_create.uid == '000000012'
+          - url_create.dashboard.title == 'Zabbix Host Status'
+          - url_create.dashboard.version == 1
+
+          - url_create_idem is not changed
+          - url_create_idem.msg == 'Dashboard Zabbix Host Status unchanged'
+          - url_create_idem.uid == '000000012'
+
+          - url_create_idem_check is not changed
+          - url_create_idem_check.msg == 'Dashboard Zabbix Host Status unchanged'
+
+    - name: Delete dashboard created from URL
+      ansible.builtin.include_tasks: delete-dashboard.yml
+      vars:
+        uid_to_delete: "000000012"

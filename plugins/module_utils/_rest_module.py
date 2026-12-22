@@ -11,6 +11,8 @@ __metaclass__ = type
 
 from contextlib import contextmanager
 
+from ansible.module_utils.basic import AnsibleModule
+
 from .base import GrafanaModuleBase
 from .api_clients._client import GrafanaAPIError, GrafanaClient
 
@@ -42,8 +44,34 @@ class GrafanaRestModule(GrafanaModuleBase):
     handle_api_errors.
     """
 
-    def __init__(self, module):
+    def __init__(self, module: AnsibleModule):
+        """
+        Build the client and switch to the organization to work in.
+
+        Fails the module if the timeout option is less than 1, or if no
+        organization has the name in the org_name option.
+
+        Args:
+            module: The module, with the RestApiClient options and, for basic
+                auth, the OrgResource options.
+
+        Raises:
+            GrafanaAPIError: The organization could not be looked up or
+                selected.
+        """
         super().__init__(module)
+        # Modules that do not use the RestApiClient options have no timeout
+        # option, and keep the client default.
+        extra = {}
+        timeout = self.params.get("timeout")
+        if timeout is not None:
+            # urllib treats 0 as a non-blocking socket, so every request would
+            # fail with an unclear error.
+            if timeout < 1:
+                self.module.fail_json(
+                    msg=f"timeout must be at least 1 second, not {timeout}"
+                )
+            extra["timeout"] = timeout
         self.client = GrafanaClient(
             url=self.params["url"],
             api_key=self.params.get("grafana_api_key"),
@@ -53,6 +81,7 @@ class GrafanaRestModule(GrafanaModuleBase):
             use_proxy=self.params.get("use_proxy", True),
             client_cert=self.params.get("client_cert"),
             client_key=self.params.get("client_key"),
+            **extra,
         )
 
         self.org_id = None

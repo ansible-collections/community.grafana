@@ -1,0 +1,379 @@
+---
+# Folders: find them by uid or title, use subfolders, move dashboards between
+# folders, leave them where they are without the folder option, and find
+# dashboards by title within a folder or in every folder.
+#
+# dashboard-test-parent (uid dt-parent)
+#   dashboard-test-sub (uid dt-sub)
+# dashboard-test-sub (uid dt-sub-top), a top level folder with the same title
+# dashboard-test-other (uid dt-other)
+- name: Test dashboard folders
+  vars:
+    folder_dashboard: &folder_dashboard
+      uid: folder-dashboard
+      title: folder dashboard
+      panels: []
+  block:
+    - name: Create test folders
+      community.grafana.grafana_folder:
+        title: "{{ item.title }}"
+        uid: "{{ item.uid }}"
+        parent_uid: "{{ item.parent | default(omit) }}"
+        state: present
+      loop:
+        - {title: dashboard-test-parent, uid: dt-parent}
+        - {title: dashboard-test-sub, uid: dt-sub, parent: dt-parent}
+        - {title: dashboard-test-sub, uid: dt-sub-top}
+        - {title: dashboard-test-other, uid: dt-other}
+
+    ###########################################################################
+    # A folder that does not exist
+    ###########################################################################
+    - name: Create dashboard in a folder that does not exist - check mode
+      register: missing_folder_check
+      check_mode: true
+      ignore_errors: true
+      community.grafana.grafana_dashboard: &missing_folder_args
+        path: "{{ dashboard_tmp.path }}/dashboard.json"
+        folder: inexistent
+
+    - name: Create dashboard in a folder that does not exist
+      register: missing_folder
+      ignore_errors: true
+      community.grafana.grafana_dashboard: *missing_folder_args
+
+    - name: Create dashboard in a subfolder that does not exist
+      register: missing_subfolder
+      ignore_errors: true
+      community.grafana.grafana_dashboard:
+        <<: *missing_folder_args
+        parent_folder: dt-parent
+
+    - name: Check create dashboard in a folder that does not exist
+      ansible.builtin.assert:
+        that:
+          - missing_folder_check is failed
+          - missing_folder_check is not changed
+          - missing_folder_check.msg == "Dashboard folder 'inexistent' does not exist"
+          - missing_folder is failed
+          - missing_folder is not changed
+          - missing_folder.msg == "Dashboard folder 'inexistent' does not exist"
+          - missing_subfolder is failed
+          - missing_subfolder.msg == "Dashboard folder 'inexistent' does not exist in the folder with uid dt-parent"
+
+    ###########################################################################
+    # Create in a folder given by its title
+    ###########################################################################
+    - name: Create dashboard in a folder - check mode
+      register: folder_create_check
+      check_mode: true
+      diff: true
+      community.grafana.grafana_dashboard: &folder_create_args
+        content: *folder_dashboard
+        folder: dashboard-test-other
+
+    - name: Look up dashboard after check mode create in a folder
+      register: folder_create_check_info
+      community.grafana.grafana_dashboard_info:
+        uid: folder-dashboard
+
+    - name: Create dashboard in a folder
+      register: folder_create
+      community.grafana.grafana_dashboard: *folder_create_args
+
+    - name: Create dashboard in a folder - idempotency
+      register: folder_create_idem
+      community.grafana.grafana_dashboard: *folder_create_args
+
+    - name: Create dashboard in a folder - check mode idempotency
+      register: folder_create_idem_check
+      check_mode: true
+      community.grafana.grafana_dashboard: *folder_create_args
+
+    - name: Create dashboard in a folder given by uid - idempotency
+      register: folder_create_uid_idem
+      community.grafana.grafana_dashboard:
+        content: *folder_dashboard
+        folder: dt-other
+
+    - name: Check create dashboard in a folder
+      ansible.builtin.assert:
+        that:
+          - folder_create_check is changed
+          - folder_create_check.dashboard.folderUid == 'dt-other'
+          - folder_create_check.dashboard.folderTitle == 'dashboard-test-other'
+          - folder_create_check.diff.after.folderUid == 'dt-other'
+          - folder_create_check_info.dashboards | length == 0
+
+          - folder_create is changed
+          - folder_create.msg == 'Dashboard folder dashboard created'
+          - folder_create.dashboard.folderUid == 'dt-other'
+          - folder_create.dashboard.folderTitle == 'dashboard-test-other'
+
+          - folder_create_idem is not changed
+          - folder_create_idem_check is not changed
+          - folder_create_uid_idem is not changed
+
+    ###########################################################################
+    # Move into a subfolder given by its title and its parent
+    ###########################################################################
+    - name: Move dashboard into a subfolder - check mode
+      register: move_sub_check
+      check_mode: true
+      diff: true
+      community.grafana.grafana_dashboard: &move_sub_args
+        content: *folder_dashboard
+        folder: dashboard-test-sub
+        parent_folder: dt-parent
+
+    - name: Look up dashboard after check mode move into a subfolder
+      register: move_sub_check_info
+      community.grafana.grafana_dashboard_info:
+        uid: folder-dashboard
+
+    - name: Move dashboard into a subfolder
+      register: move_sub
+      community.grafana.grafana_dashboard: *move_sub_args
+
+    - name: Move dashboard into a subfolder - idempotency
+      register: move_sub_idem
+      community.grafana.grafana_dashboard: *move_sub_args
+
+    - name: Move dashboard into a subfolder - check mode idempotency
+      register: move_sub_idem_check
+      check_mode: true
+      community.grafana.grafana_dashboard: *move_sub_args
+
+    - name: Leave dashboard in its folder without the folder option - check mode
+      register: no_folder_check
+      check_mode: true
+      community.grafana.grafana_dashboard: &no_folder_args
+        content: *folder_dashboard
+
+    - name: Leave dashboard in its folder without the folder option
+      register: no_folder
+      community.grafana.grafana_dashboard: *no_folder_args
+
+    - name: Use the subfolder title without its parent
+      register: move_sub_no_parent
+      check_mode: true
+      diff: true
+      community.grafana.grafana_dashboard:
+        content: *folder_dashboard
+        folder: dashboard-test-sub
+
+    - name: Check move dashboard into a subfolder
+      ansible.builtin.assert:
+        that:
+          - move_sub_check is changed
+          - move_sub_check.msg == 'Dashboard folder dashboard updated'
+          - move_sub_check.diff.before.folderUid == 'dt-other'
+          - move_sub_check.diff.after.folderUid == 'dt-sub'
+          # Only the folder and the version change.
+          - "move_sub_check.diff.before.model | combine({'version': none}) == move_sub_check.diff.after.model | combine({'version': none})"
+          - (move_sub_check_info.dashboards.values() | first).folderUid == 'dt-other'
+
+          - move_sub is changed
+          - move_sub.dashboard.folderUid == 'dt-sub'
+          - move_sub.dashboard.folderTitle == 'dashboard-test-sub'
+          - move_sub.dashboard.version == 2
+
+          - move_sub_idem is not changed
+          - move_sub_idem_check is not changed
+
+          # Without the folder option, the dashboard stays in its folder.
+          - no_folder_check is not changed
+          - no_folder is not changed
+          - no_folder.dashboard.folderUid == 'dt-sub'
+
+          # Without parent_folder, the title is looked up among top level folders.
+          - move_sub_no_parent is changed
+          - move_sub_no_parent.diff.after.folderUid == 'dt-sub-top'
+
+    ###########################################################################
+    # Move back to the root folder
+    ###########################################################################
+    - name: Move dashboard to the General folder - check mode
+      register: move_general_check
+      check_mode: true
+      diff: true
+      community.grafana.grafana_dashboard: &move_general_args
+        content: *folder_dashboard
+        folder: General
+
+    - name: Look up dashboard after check mode move to the General folder
+      register: move_general_check_info
+      community.grafana.grafana_dashboard_info:
+        uid: folder-dashboard
+
+    - name: Move dashboard to the General folder
+      register: move_general
+      community.grafana.grafana_dashboard: *move_general_args
+
+    - name: Move dashboard to the General folder - idempotency
+      register: move_general_idem
+      community.grafana.grafana_dashboard: *move_general_args
+
+    - name: Move dashboard to the General folder - check mode idempotency
+      register: move_general_idem_check
+      check_mode: true
+      community.grafana.grafana_dashboard: *move_general_args
+
+    - name: Check move dashboard to the General folder
+      ansible.builtin.assert:
+        that:
+          - move_general_check is changed
+          - move_general_check.diff.before.folderUid == 'dt-sub'
+          - move_general_check.diff.after.folderUid is none
+          - (move_general_check_info.dashboards.values() | first).folderUid == 'dt-sub'
+
+          - move_general is changed
+          - move_general.dashboard.folderUid is none
+          - move_general.dashboard.folderTitle == 'General'
+
+          - move_general_idem is not changed
+          - move_general_idem_check is not changed
+
+    - name: Delete dashboard moved between folders
+      ansible.builtin.include_tasks: delete-dashboard.yml
+      vars:
+        uid_to_delete: folder-dashboard
+
+    ###########################################################################
+    # Dashboards without a uid are found by title in the folder, or in every
+    # folder without the folder option
+    ###########################################################################
+    - name: Create dashboard without uid in a subfolder - check mode
+      register: title_sub_check
+      check_mode: true
+      community.grafana.grafana_dashboard: &title_sub_args
+        content:
+          title: same title
+          panels: []
+        folder: dashboard-test-sub
+        parent_folder: dt-parent
+
+    - name: Create dashboard without uid in a subfolder
+      register: title_sub
+      community.grafana.grafana_dashboard: *title_sub_args
+
+    - name: Create dashboard without uid in a subfolder - idempotency
+      register: title_sub_idem
+      community.grafana.grafana_dashboard: *title_sub_args
+
+    - name: Create dashboard without uid in a subfolder - check mode idempotency
+      register: title_sub_idem_check
+      check_mode: true
+      community.grafana.grafana_dashboard: *title_sub_args
+
+    - name: Find dashboard without uid by title in every folder
+      register: title_any
+      community.grafana.grafana_dashboard:
+        content:
+          title: same title
+          panels: []
+
+    - name: Create dashboard with the same title in the General folder
+      register: title_general
+      community.grafana.grafana_dashboard: &title_general_args
+        content:
+          title: same title
+          panels: []
+        folder: General
+
+    - name: Create dashboard with the same title in the General folder - idempotency
+      register: title_general_idem
+      community.grafana.grafana_dashboard: *title_general_args
+
+    - name: Find dashboard without uid by title in every folder, with two matches
+      register: title_any_several
+      ignore_errors: true
+      community.grafana.grafana_dashboard:
+        content:
+          title: same title
+          panels: []
+
+    - name: Delete dashboard by title in every folder, with two matches
+      register: title_any_delete_several
+      ignore_errors: true
+      community.grafana.grafana_dashboard:
+        state: absent
+        title: same title
+
+    - name: Check dashboards without uid are found by title
+      ansible.builtin.assert:
+        that:
+          - title_sub_check is changed
+          - title_sub is changed
+          - title_sub.dashboard.folderUid == 'dt-sub'
+          - title_sub_idem is not changed
+          - title_sub_idem.uid == title_sub.uid
+          - title_sub_idem_check is not changed
+
+          - title_any is not changed
+          - title_any.uid == title_sub.uid
+          - title_any.dashboard.folderUid == 'dt-sub'
+
+          - title_any_several is failed
+          - title_any_several.msg == "Several dashboards are titled 'same title'. Set the uid option, or the folder option, to choose one."
+          - title_any_several.uids | sort == [title_general.uid, title_sub.uid] | sort
+          - title_any_delete_several is failed
+          - title_any_delete_several.msg == title_any_several.msg
+
+          - title_general is changed
+          - title_general.msg == 'Dashboard same title created'
+          - title_general.uid != title_sub.uid
+          - title_general.dashboard.folderUid is none
+          - title_general_idem is not changed
+          - title_general_idem.uid == title_general.uid
+
+    - name: Delete dashboard by title in a subfolder - check mode
+      register: title_delete_check
+      check_mode: true
+      community.grafana.grafana_dashboard: &title_delete_args
+        state: absent
+        title: same title
+        folder: dashboard-test-sub
+        parent_folder: dt-parent
+
+    - name: Look up dashboard after check mode delete by title in a subfolder
+      register: title_delete_check_info
+      community.grafana.grafana_dashboard_info:
+        uid: "{{ title_sub.uid }}"
+
+    - name: Delete dashboard by title in a subfolder
+      register: title_delete
+      community.grafana.grafana_dashboard: *title_delete_args
+
+    - name: Delete dashboard by title in a subfolder - idempotency
+      register: title_delete_idem
+      community.grafana.grafana_dashboard: *title_delete_args
+
+    - name: Delete dashboard by title in a subfolder - check mode idempotency
+      register: title_delete_idem_check
+      check_mode: true
+      community.grafana.grafana_dashboard: *title_delete_args
+
+    - name: Look up dashboards titled same title after delete
+      register: title_delete_info
+      community.grafana.grafana_dashboard_info:
+        title: same title
+
+    - name: Check delete dashboard by title in a subfolder
+      ansible.builtin.assert:
+        that:
+          - title_delete_check is changed
+          - title_delete_check.uid == title_sub.uid
+          - title_delete_check_info.dashboards | length == 1
+          - title_delete is changed
+          - title_delete.uid == title_sub.uid
+          - title_delete_idem is not changed
+          - title_delete_idem.msg == 'Dashboard same title does not exist.'
+          - title_delete_idem_check is not changed
+          # The dashboard with the same title in the General folder is kept.
+          - title_delete_info.dashboards | list | sort == [title_general.uid]
+
+    - name: Delete dashboard with the same title in the General folder
+      ansible.builtin.include_tasks: delete-dashboard.yml
+      vars:
+        uid_to_delete: "{{ title_general.uid }}"
