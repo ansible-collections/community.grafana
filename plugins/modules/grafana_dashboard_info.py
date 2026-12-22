@@ -54,6 +54,13 @@ extends_documentation_fragment:
 - community.grafana.rest_api_client
 - community.grafana.org_resource
 - community.grafana.folder_resource
+
+notes:
+- Ansible scrubs module output, so any text in RV(dashboards) that matches a secret
+  option, such as O(url_password), is replaced with a placeholder. To back up
+  dashboards, use M(community.grafana.grafana_dashboard) with
+  O(community.grafana.grafana_dashboard#module:state=export), which writes them to
+  files unmodified.
 """
 
 EXAMPLES = """
@@ -70,29 +77,25 @@ EXAMPLES = """
     uid: node-exporter-full
   register: node_exporter
 
-- name: Save the dashboard JSON to a file
-  ansible.builtin.copy:
-    content: "{{ node_exporter.dashboards['node-exporter-full'].model | to_nice_json }}"
-    dest: /path/to/dashboards/node-exporter-full.json
-  when: node_exporter.dashboards | length == 1
-
-- name: Back up every dashboard in a folder
+- name: Find the dashboards in a folder to back up
   community.grafana.grafana_dashboard_info:
     grafana_url: https://grafana.company.com
     grafana_user: admin
     grafana_password: "{{ grafana_password }}"
     org_name: Engineering
     folder: Infrastructure
-    gather_model: true
   register: infra
 
-- name: Write one file per dashboard
-  ansible.builtin.copy:
-    content: "{{ item.model | to_nice_json }}"
-    dest: "/backups/{{ item.uid }}.json"
-  loop: "{{ infra.dashboards.values() | list }}"
-  loop_control:
-    label: "{{ item.title }}"
+- name: Export one file per dashboard
+  community.grafana.grafana_dashboard:
+    grafana_url: https://grafana.company.com
+    grafana_user: admin
+    grafana_password: "{{ grafana_password }}"
+    org_name: Engineering
+    state: export
+    uid: "{{ item }}"
+    path: "/backups/{{ item }}.json"
+  loop: "{{ infra.dashboards.keys() | list }}"
 
 - name: Get the uids of every dashboard tagged linux and production
   community.grafana.grafana_dashboard_info:

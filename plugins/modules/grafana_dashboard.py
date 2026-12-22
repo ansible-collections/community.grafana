@@ -16,7 +16,7 @@ author:
 version_added: "1.0.0"
 short_description: Manage Grafana dashboards
 description:
-    - Create, update, or delete Grafana dashboards through the Grafana HTTP API.
+    - Create, update, delete, or export Grafana dashboards through the Grafana HTTP API.
     - The dashboard is found by its uid, from O(uid) or from the C(uid) field of
       the dashboard JSON. If there is no uid, it is found by its title in O(folder),
       or in every folder if O(folder) is not set.
@@ -28,10 +28,9 @@ options:
     state:
         description:
             - Whether the dashboard should exist or not.
-            - V(export) writes an existing dashboard to O(path). It is deprecated and
-              will be removed in community.grafana 4.0.0. Use
-              M(community.grafana.grafana_dashboard_info) and M(ansible.builtin.copy)
-              instead.
+            - V(export) writes an existing dashboard to O(path), if the file differs.
+              The file holds the unmodified response of Grafana's API, so it includes
+              any secret that is written in the dashboard.
         choices: [ absent, export, present ]
         default: present
         type: str
@@ -230,6 +229,14 @@ EXAMPLES = """
     title: Everything
     folder: Archive
     timeout: 60
+
+- name: Export a dashboard to a file
+  community.grafana.grafana_dashboard:
+    grafana_url: https://grafana.company.com
+    grafana_api_key: "{{ grafana_api_key }}"
+    state: export
+    uid: node-exporter-full
+    path: /path/to/dashboards/node-exporter-full.json
 """
 
 RETURN = """
@@ -323,7 +330,6 @@ msg:
 import json
 import os
 import re
-import tempfile
 from typing import Any, Optional
 
 from ansible.module_utils.basic import AnsibleModule
@@ -366,12 +372,15 @@ def _json_string_body(value: Any):
     Encode a value as it appears between the quotes of a JSON string.
 
     Args:
-        value: The value. It is converted to text first.
+        value: The value. One that is not a string is converted to its JSON
+            text first, so that True becomes true.
 
     Returns:
         The JSON string for the value, without its quotes.
     """
-    return json.dumps(to_text(value))[1:-1]
+    if not isinstance(value, str):
+        value = json.dumps(value)
+    return json.dumps(value)[1:-1]
 
 
 def _replace_placeholders(model: dict, values: dict):
@@ -918,9 +927,8 @@ def do_export_state(dm: DashboardModule, result: dict, module: AnsibleModule):
     """
     Write the existing dashboard to the path option, if the file differs.
 
-    Deprecated: warns that state=export will be removed. The file holds the
-    dashboard as Grafana returns it from a lookup by uid. In check mode, the
-    file is not written. Fails the module if the file cannot be read or
+    The file holds the dashboard as Grafana returns it from a lookup by uid. In
+    check mode, the file is not written. Fails the module if the file cannot be
     written.
 
     Args:
@@ -929,12 +937,6 @@ def do_export_state(dm: DashboardModule, result: dict, module: AnsibleModule):
             uid.
         module: The AnsibleModule.
     """
-    module.deprecate(
-        "state=export is deprecated. Use community.grafana.grafana_dashboard_info "
-        "and ansible.builtin.copy instead.",
-        version="4.0.0",
-        collection_name="community.grafana",
-    )
     existing = dm.existing_dash
     if existing is None:
         result["msg"] = f"Dashboard {dm.desired.label} does not exist."
@@ -948,34 +950,27 @@ def do_export_state(dm: DashboardModule, result: dict, module: AnsibleModule):
     result["dashboard"] = existing.to_output()
     new_text = json.dumps(existing.to_dict(), indent=2)
 
-    if os.path.exists(path):
-        try:
-            with open(path, "r", encoding="utf-8") as f:
-                if json.load(f) == existing.to_dict():
-                    result["msg"] = f"Dashboard {label} already exported to {path}"
-                    return
-        except OSError as e:
-            module.fail_json(msg=f"Unable to read {path}: {to_native(e)}")
-        except ValueError:
-            # Not valid JSON, so it differs and is overwritten.
-            pass
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            if json.load(f) == existing.to_dict():
+                result["msg"] = f"Dashboard {label} already exported to {path}"
+                return
+    except (OSError, ValueError):
+        # Missing, unreadable or not valid JSON, so it is written.
+        pass
 
     result["changed"] = True
     result["msg"] = f"Dashboard {label} exported to {path}"
     if module.check_mode:
         return
 
-    directory = os.path.dirname(os.path.abspath(path))
+    # Written in place, so that a symlink is followed and only the file, not its
+    # directory, has to be writable.
     try:
-        fd, tmp_path = tempfile.mkstemp(dir=directory, prefix=".grafana_dashboard")
-        # Removed by fail_json if the write or the move fails. After a
-        # successful move the file is gone and there is nothing to remove.
-        module.add_cleanup_file(tmp_path)
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
+        with open(path, "w", encoding="utf-8") as f:
             f.write(new_text)
     except OSError as e:
         module.fail_json(msg=f"Unable to write {path}: {to_native(e)}")
-    module.atomic_move(tmp_path, os.path.abspath(path))
 
 
 def main():

@@ -39,6 +39,8 @@ minor_changes:
   - grafana_dashboard - when ``folder`` is not set and the dashboard has no uid, it is now looked up by its title in
     every folder instead of only the root folder. The module fails if several dashboards have that title; set
     ``uid`` or ``folder`` to choose one. This also applies to ``state=absent`` and ``state=export``.
+  - grafana_dashboard - ``state=export`` is now idempotent. It only writes the file, and only reports a change, when
+    the file differs from the dashboard.
   - grafana role - ``grafana_dashboards`` entries accept the new ``content``, ``inputs``, ``timeout`` and ``title``
     options of the grafana_dashboard module.
 deprecated_features:
@@ -48,8 +50,6 @@ deprecated_features:
     https://github.com/ansible-collections/community.grafana/issues/234).
   - grafana_dashboard - the ``slug`` option is deprecated and will be removed in community.grafana 4.0.0. It has no
     effect.
-  - grafana_dashboard - ``state=export`` is deprecated and will be removed in community.grafana 4.0.0. Use the new
-    grafana_dashboard_info module and ansible.builtin.copy instead.
 bugfixes:
   - grafana_dashboard - a dashboard that has not changed is no longer reported as changed on every run, including
     dashboards in a folder or in an organization other than the default one, and updating a dashboard no longer

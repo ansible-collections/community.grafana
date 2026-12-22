@@ -1,6 +1,5 @@
 ---
-# state=export writes a dashboard to a file. It is deprecated, but still has to
-# work until it is removed.
+# state=export writes a dashboard to a file.
 - name: Test dashboard export
   vars:
     export_path: "{{ dashboard_tmp.path }}/dashboard_export.json"

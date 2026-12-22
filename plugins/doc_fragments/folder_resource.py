@@ -34,5 +34,8 @@ options:
             - Requires O(folder).
             - Used to help resolve folders with the same name, but in different
               subfolders.
+            - Grafana versions before 11 may ignore this option when looking up
+              O(folder) by its title, which can have unexpected results, such as
+              using a top level folder with the same title.
         type: str
 """

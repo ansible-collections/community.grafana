@@ -318,6 +318,18 @@ class TestInputs(ModuleTestCase):
 
         assert model["h"] == "web2"
 
+    def test_values_that_are_not_strings(self, api):
+        model = self.model(
+            api,
+            {
+                "__inputs": [{"name": "ON"}, {"name": "OFF", "value": False}],
+                "expr": 'up{on="${ON}",off="${OFF}",port="${PORT}"}',
+            },
+            inputs={"ON": True, "PORT": 9100},
+        )
+
+        assert model["expr"] == 'up{on="true",off="false",port="9100"}'
+
     def test_empty_inputs_use_defaults(self, api):
         model = self.model(
             api,
@@ -715,8 +727,6 @@ class TestExport(ModuleTestCase):
         assert result["uid"] == "dash1"
         assert result["dashboard"]["title"] == "My Dashboard"
         assert json.loads(path.read_text()) == current_dashboard()
-        # The temporary file is gone.
-        assert list(tmp_path.iterdir()) == [path]
 
     def test_already_exported(self, api, tmp_path):
         api.route("GET", DASH_PATH, current_dashboard())
@@ -748,12 +758,24 @@ class TestExport(ModuleTestCase):
         assert result["dashboard"] is None
         assert not path.exists()
 
-    def test_unreadable_path_fails(self, api, tmp_path):
+    def test_follows_symlink(self, api, tmp_path):
+        api.route("GET", DASH_PATH, current_dashboard())
+        target = tmp_path / "target.json"
+        target.write_text("{}")
+        path = tmp_path / "export.json"
+        path.symlink_to(target)
+
+        self.export(path)
+
+        assert path.is_symlink()
+        assert json.loads(target.read_text()) == current_dashboard()
+
+    def test_directory_path_fails(self, api, tmp_path):
         api.route("GET", DASH_PATH, current_dashboard())
 
         result = self.export(tmp_path, expect_success=False)
 
-        assert result["msg"].startswith("Unable to read %s: " % tmp_path)
+        assert result["msg"].startswith("Unable to write %s: " % tmp_path)
 
     def test_unwritable_path_fails(self, api, tmp_path):
         api.route("GET", DASH_PATH, current_dashboard())
@@ -762,18 +784,6 @@ class TestExport(ModuleTestCase):
         result = self.export(path, expect_success=False)
 
         assert result["msg"].startswith("Unable to write %s: " % path)
-
-    def test_is_deprecated(self, api, tmp_path, mocker):
-        api.route("GET", DASH_PATH, status=404)
-        deprecate = mocker.patch.object(grafana_dashboard.AnsibleModule, "deprecate")
-
-        self.export(tmp_path / "export.json")
-
-        deprecate.assert_called_once()
-        assert deprecate.call_args.kwargs == {
-            "version": "4.0.0",
-            "collection_name": "community.grafana",
-        }
 
 
 class TestConnection(ModuleTestCase):
