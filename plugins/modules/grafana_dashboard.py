@@ -85,6 +85,23 @@ options:
             - Only used when the dashboard is created or updated.
         type: str
 
+    # Replaces the folder description of the folder_resource doc fragment. Ansible
+    # does not append descriptions, so the shared lines are repeated here. The type
+    # still comes from the fragment.
+    folder:
+        description:
+            - The uid or the title of an existing folder.
+            - A uid is tried first. A title is looked up among the folders directly
+              under O(parent_folder), or among the top level folders.
+            - When O(state=present), the dashboard is created in this folder, or moved
+              to it if it is in another folder.
+            - If not set, a new dashboard is created in the root folder, and an existing
+              dashboard stays where it is. Set O(folder=General) to keep it in the
+              root folder.
+            - If neither this nor a uid is set, the dashboard is looked up by its title
+              in every folder.
+            - The folder must exist, even when O(state=absent), or the module fails.
+
     # Start content source options
 
     path:
@@ -140,26 +157,10 @@ extends_documentation_fragment:
 - community.grafana.folder_resource
 
 notes:
-- When O(state=present) and O(folder) is set, the dashboard is created in O(folder),
-  and an existing dashboard in another folder is moved to O(folder).
-- When O(folder) is not set, a new dashboard is created in the root folder, and an
-  existing dashboard stays in the folder it is in. Its folder is not compared, so a
-  dashboard moved in Grafana is not moved back. Set O(folder) to keep a dashboard in
-  a given folder, including O(folder=General) for the root folder.
-- When O(folder) is not set and the dashboard has no uid, it is looked up by its title
-  in every folder.
-- The folder must exist, whatever the O(state). This module manages dashboards, not
-  folders, so a folder that is not found is treated as a mistake and the module
-  fails, even when O(state=absent).
-- Supports check mode and diff mode. The diff shows the dashboard as the module returns
-  it in RV(dashboard), before and after the change. The C(id) and C(version) fields
-  that Grafana manages are not compared.
 - Only classic dashboard JSON is supported. A Grafana resource with an C(apiVersion)
   of C(dashboard.grafana.app/v0alpha1) or C(dashboard.grafana.app/v1beta1) is
   accepted, and its C(spec) is used as the dashboard JSON. The v2 dashboard schema
   is not supported.
-- When authenticating with a user and password, the module selects O(org_id) or
-  O(org_name) for its own requests.
 - O(timeout) also applies to the download of the dashboard JSON from a URL or
   grafana.com.
 """
@@ -319,15 +320,19 @@ msg:
 import json
 import os
 import tempfile
+from typing import Any, Optional
 
 from ansible.module_utils.basic import AnsibleModule
 from ansible.module_utils.common.text.converters import to_native, to_text
 from ansible.module_utils.urls import open_url
 from ansible_collections.community.grafana.plugins.module_utils.api_clients._dashboard import (
-    MANAGED_FIELDS,
-    Dashboard,
     DashboardAPI,
     FolderAPI,
+)
+from ansible_collections.community.grafana.plugins.module_utils.models._dashboard import (
+    MANAGED_FIELDS,
+    Dashboard,
+    DesiredDashboard,
 )
 from ansible_collections.community.grafana.plugins.module_utils._rest_module import (
     GrafanaRestModule,
@@ -351,58 +356,37 @@ CLASSIC_RESOURCE_VERSIONS = (
     "dashboard.grafana.app/v1",
 )
 
-def _json_string_body(value):
-    """value as text, encoded as it appears between the quotes of a JSON string."""
+
+def _json_string_body(value: Any):
+    """
+    Encode a value as it appears between the quotes of a JSON string.
+
+    Args:
+        value: The value. It is converted to text first.
+
+    Returns:
+        The JSON string for the value, without its quotes.
+    """
     return json.dumps(to_text(value))[1:-1]
 
 
-class DesiredDashboard(Dashboard):
-    """
-    The dashboard the module wants: the dashboard JSON from the options, and
-    the folder it should be in. Grafana has not seen it, so its meta only holds
-    the folder, and only if the folder option is set.
-
-    folder is the folder as FolderAPI.find returns it, or None if the folder
-    option is not set. A dashboard without a folder is created in the root
-    folder, and an existing one stays where it is.
-    """
-
-    def __init__(self, model, folder=None):
-        meta = {}
-        if folder is not None:
-            meta["folderUid"] = DashboardAPI.normalize_folder_uid(folder["uid"])
-            meta["folderTitle"] = folder["title"]
-        super().__init__({"dashboard": model, "meta": meta})
-
-    def update(self, existing=None):
-        """
-        The dashboard as Grafana will hold it once this one is saved over
-        existing, or created if existing is None.
-
-        The dashboard JSON is replaced whole by this one. The uid, id and
-        version come from existing, with the version one higher, as a save
-        makes it. The folder is this one if it is set, otherwise the folder of
-        existing, or the root folder for a new dashboard. The rest of the meta
-        is kept from existing, so some of it, such as the url after a rename,
-        can be out of date.
-        """
-        model = dict(self.model)
-        if existing is None:
-            meta = {"folderUid": "", "folderTitle": "General"}
-        else:
-            meta = dict(existing.meta)
-            model.setdefault("uid", existing.uid)
-            model["id"] = existing.id
-            model["version"] = (existing.version or 0) + 1
-        meta.update(self.meta)
-        return Dashboard({"dashboard": model, "meta": meta})
-
-
 class DashboardModule(GrafanaRestModule):
-    def __init__(self, module):
+    def __init__(self, module: AnsibleModule):
+        """
+        Work out the desired dashboard, and find the existing one.
+
+        Fails the module if the dashboard JSON cannot be loaded or is not
+        valid, or if several dashboards match the title.
+
+        Args:
+            module: The grafana_dashboard module.
+
+        Raises:
+            GrafanaAPIError: Grafana answered with an error, or the folder
+                option names a folder that does not exist.
+        """
         super().__init__(module)
         self.api = DashboardAPI(self.client)
-        model = self._resolve_params_model()
 
         # A folder that is set but not found is an error, whatever the state.
         # Without the folder option, folder is None: a search by title looks in
@@ -418,12 +402,23 @@ class DashboardModule(GrafanaRestModule):
 
         # The dashboard the user means. For O(state=present) it is the dashboard
         # to save; otherwise it only holds the uid and title used to find it.
-        self.desired = DesiredDashboard(model, folder)
+        self.desired = self._resolve_desired(folder)
 
         # Whether the dashboard already exists, and what it is like now.
         self.existing_dash = self._find_existing_dashboard()
 
-    def _download(self, url):
+    def _download(self, url: str):
+        """
+        Download and decode dashboard JSON, without the Grafana credentials.
+
+        Fails the module if the download fails or the response is not JSON.
+
+        Args:
+            url: The http or https URL to download.
+
+        Returns:
+            The decoded JSON.
+        """
         # open_url instead of the Grafana client or fetch_url, so that the
         # Grafana credentials are never sent to another host.
         try:
@@ -441,7 +436,19 @@ class DashboardModule(GrafanaRestModule):
             )
         return self._parse_json(text, url)
 
-    def _parse_json(self, text, source):
+    def _parse_json(self, text: str, source: str):
+        """
+        Decode dashboard JSON.
+
+        Fails the module if text is not valid JSON.
+
+        Args:
+            text: The JSON text.
+            source: Where the text came from, for the failure message.
+
+        Returns:
+            The decoded JSON.
+        """
         try:
             return json.loads(text)
         except ValueError as e:
@@ -450,7 +457,15 @@ class DashboardModule(GrafanaRestModule):
             )
 
     def _load_dashboard_source(self):
-        """Return the dashboard JSON from path, content or dashboard_id, decoded."""
+        """
+        Load the dashboard JSON from the path, content or dashboard_id option.
+
+        Fails the module if the file cannot be read, the download fails, or the
+        JSON is not valid.
+
+        Returns:
+            The decoded JSON, which has not been checked to be a dashboard yet.
+        """
         p = self.params
         if p.get("content") is not None:
             content = p["content"]
@@ -477,19 +492,41 @@ class DashboardModule(GrafanaRestModule):
             )
         return self._parse_json(text, path)
 
-    def _resolve_params_model(self):
+    def _resolve_desired(self, folder: Optional[dict] = None):
         """
         Work out which dashboard the user means, whatever the state.
 
-        When O(state=present), this is the dashboard JSON to save: the source with
-        the module options applied, and without the fields that Grafana manages.
-        Otherwise there is no source, and it only holds the uid and title that
-        were given, which are enough to find the dashboard.
+        Fails the module if state=present and the dashboard JSON is not valid.
+
+        Args:
+            folder: The folder as FolderAPI.find returns it, or None if the
+                folder option is not set.
+
+        Returns:
+            The DesiredDashboard. For state=present, it is the dashboard to
+            save. Otherwise there is no dashboard JSON, and it only has the uid
+            and title options that are set, which are enough to find the
+            dashboard.
         """
         p = self.params
-        if p["state"] != "present":
-            return {k: p[k] for k in ("uid", "title") if p.get(k)}
+        if p["state"] == "present":
+            model = self._resolve_source_model()
+        else:
+            model = {k: p[k] for k in ("uid", "title") if p.get(k)}
+        return DesiredDashboard(model, folder)
 
+    def _resolve_source_model(self):
+        """
+        Get the dashboard JSON to save from the source the user gave.
+
+        Fails the module if the dashboard JSON is not valid, has a uid that is
+        not a string, or has no title.
+
+        Returns:
+            The dashboard JSON with the uid, title and inputs options applied,
+            and without the fields Grafana manages.
+        """
+        p = self.params
         model = self._extract_dashboard_model(self._load_dashboard_source())
 
         if p.get("uid"):
@@ -524,12 +561,22 @@ class DashboardModule(GrafanaRestModule):
             )
         return model
 
-    def _extract_dashboard_model(self, data):
+    def _extract_dashboard_model(self, data: Any):
         """
-        Return the classic dashboard JSON held in data.
+        Get the classic dashboard JSON out of whatever holds it.
 
-        Accepts a dashboard as exported by Grafana's API ({"dashboard": ...,
-        "meta": ...}), and a Grafana resource whose spec is a classic dashboard.
+        Fails the module if data is not an object, or is a Grafana resource
+        with an apiVersion that this module does not support.
+
+        Args:
+            data: The decoded dashboard JSON. Either classic dashboard JSON, a
+                dashboard as exported by Grafana's API ({"dashboard": ...,
+                "meta": ...}), or a Grafana resource whose spec is a classic
+                dashboard.
+
+        Returns:
+            A copy of the classic dashboard JSON. For a resource, its
+            metadata.name is the uid if the spec has none.
         """
         if not isinstance(data, dict):
             self.module.fail_json(
@@ -561,10 +608,18 @@ class DashboardModule(GrafanaRestModule):
 
     def _find_existing_dashboard(self):
         """
-        Return the existing Dashboard, or None.
+        Find the dashboard as it is now in Grafana.
 
-        Found by uid if there is one, otherwise by title in the folder with
-        folder_uid, or in every folder if the folder option is not set.
+        It is found by the uid of the desired dashboard if there is one,
+        otherwise by its title in the folder option, or in every folder if the
+        folder option is not set. Fails the module if several dashboards match
+        the title.
+
+        Returns:
+            The existing Dashboard, or None if it does not exist.
+
+        Raises:
+            GrafanaAPIError: Grafana answered with an error.
         """
         uid = self.desired.uid
         if not uid:
@@ -575,31 +630,48 @@ class DashboardModule(GrafanaRestModule):
 
     def _find_uid_by_title(self):
         """
-        The uid of the dashboard with this title in the folder, or in any folder
-        if the folder option is not set, or None.
+        Find the uid of the dashboard with the title of the desired one.
+
+        It is looked up in the folder option, or in every folder if the folder
+        option is not set. Fails the module, with the uids of the matches, if
+        several dashboards have the title.
+
+        Returns:
+            The uid, or None if no dashboard has the title.
+
+        Raises:
+            GrafanaAPIError: Grafana answered with an error.
         """
         title = self.desired.title
         hits = self.api.find_by_title(title, self.folder_uid)
         if len(hits) > 1:
-            where = (
-                f"in folder '{self.params['folder']}'"
-                if self.folder_uid
-                else "in different folders"
-            )
+            if self.folder_uid:
+                where = f" in folder '{self.params['folder']}'"
+                fix = "Set the uid option to choose one."
+            else:
+                where = ""
+                fix = "Set the uid option, or the folder option, to choose one."
             self.module.fail_json(
-                msg=(
-                    f"Several dashboards are titled '{title}' {where}. Set the uid "
-                    "option, or the folder option, to choose one."
-                ),
-                uids=[h["uid"] for h in hits]
+                msg=f"Several dashboards are titled '{title}'{where}. {fix}",
+                uids=[h["uid"] for h in hits],
             )
         return hits[0]["uid"] if hits else None
 
-    def apply_inputs(self, model, inputs):
+    def apply_inputs(self, model: dict, inputs: dict):
         """
-        Replace each ${NAME} in the dashboard JSON with the value of input NAME,
-        and remove __inputs. A declared input without a value in inputs uses
-        the value from __inputs.
+        Fill in the inputs of a dashboard the way Grafana's import does.
+
+        Each ${NAME} in the dashboard JSON is replaced with the value of input
+        NAME. A declared input that is not in inputs uses the value from
+        __inputs. Fails the module if a declared input has no value, and warns
+        about inputs that are not declared, which are still replaced.
+
+        Args:
+            model: The dashboard JSON. Its __inputs is removed.
+            inputs: The value of each input, keyed by input name.
+
+        Returns:
+            The dashboard JSON with the inputs filled in, without __inputs.
         """
         # The declared inputs, with their default value or None.
         values = {}
@@ -638,10 +710,22 @@ class DashboardModule(GrafanaRestModule):
 
     # Changes
 
-    def save(self, dashboard, existing=None):
+    def save(self, dashboard: Dashboard, existing: Optional[Dashboard] = None):
         """
-        Save dashboard, as DesiredDashboard.update makes it, over existing, or
-        create it if existing is None. Return it as Grafana now reports it.
+        Create or update the dashboard in Grafana.
+
+        Args:
+            dashboard: The dashboard to save, as DesiredDashboard.update makes
+                it. Its dashboard JSON and folder are saved.
+            existing: The dashboard as it is now, to update it, or None to
+                create it.
+
+        Returns:
+            The saved Dashboard, as Grafana now reports it.
+
+        Raises:
+            GrafanaAPIError: Grafana refused the save, for example because the
+                dashboard changed since it was read.
         """
         response = self.api.save(
             dashboard.model,
@@ -653,6 +737,12 @@ class DashboardModule(GrafanaRestModule):
 
 
 def setup_module_object():
+    """
+    Build the module and check its options.
+
+    Returns:
+        The AnsibleModule.
+    """
     argument_spec = RestApiClient.argument_spec()
     argument_spec.update(OrgResource.argument_spec())
     argument_spec.update(FolderResource.argument_spec())
@@ -693,8 +783,23 @@ def setup_module_object():
         ],
     )
 
-#TODO last one
-def do_present_state(dm, result, module):
+
+def do_present_state(dm: DashboardModule, result: dict, module: AnsibleModule):
+    """
+    Create the dashboard, or update it if it differs from the desired one.
+
+    In check mode, the dashboard is not saved, and the result holds the
+    dashboard as it would be.
+
+    Args:
+        dm: The module, with the desired and existing dashboards.
+        result: The module result, updated with changed, msg, diff, dashboard
+            and uid.
+        module: The AnsibleModule.
+
+    Raises:
+        GrafanaAPIError: Grafana refused the save.
+    """
     existing = dm.existing_dash
     updated = dm.desired.update(existing)
 
@@ -718,7 +823,21 @@ def do_present_state(dm, result, module):
     result["uid"] = dashboard.uid
 
 
-def do_absent_state(dm, result, module):
+def do_absent_state(dm: DashboardModule, result: dict, module: AnsibleModule):
+    """
+    Delete the dashboard if it exists.
+
+    In check mode, the dashboard is not deleted.
+
+    Args:
+        dm: The module, with the existing dashboard.
+        result: The module result, updated with changed, msg, diff, dashboard
+            and uid.
+        module: The AnsibleModule.
+
+    Raises:
+        GrafanaAPIError: Grafana refused the delete.
+    """
     existing = dm.existing_dash
     result["dashboard"] = None
     if existing is None:
@@ -734,7 +853,21 @@ def do_absent_state(dm, result, module):
         dm.api.delete(existing.uid)
 
 
-def do_export_state(dm, result, module):
+def do_export_state(dm: DashboardModule, result: dict, module: AnsibleModule):
+    """
+    Write the existing dashboard to the path option, if the file differs.
+
+    Deprecated: warns that state=export will be removed. The file holds the
+    dashboard as Grafana returns it from a lookup by uid. In check mode, the
+    file is not written. Fails the module if the file cannot be read or
+    written.
+
+    Args:
+        dm: The module, with the existing dashboard.
+        result: The module result, updated with changed, msg, dashboard and
+            uid.
+        module: The AnsibleModule.
+    """
     module.deprecate(
         "state=export is deprecated. Use community.grafana.grafana_dashboard_info "
         "and ansible.builtin.copy instead.",
@@ -785,6 +918,9 @@ def do_export_state(dm, result, module):
 
 
 def main():
+    """
+    Run the module.
+    """
     module = setup_module_object()
     result = {"changed": False}
 

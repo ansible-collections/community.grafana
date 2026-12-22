@@ -7,6 +7,9 @@ import pytest
 from ansible_collections.community.grafana.plugins.module_utils._sanitize import (
     SENSITIVE_VALUE,
 )
+from ansible_collections.community.grafana.plugins.module_utils.models._datasource import (
+    Datasource,
+)
 from ansible_collections.community.grafana.plugins.modules import grafana_datasource
 from ansible_collections.community.grafana.plugins.modules.grafana_datasource import (
     DatasourceModule,
@@ -62,12 +65,12 @@ def datasource_module(module_args, datasource=None):
     dm = DatasourceModule.__new__(DatasourceModule)
     dm.module = module
     dm.params = module.params
-    dm.datasource = datasource
+    dm.existing_ds = Datasource(datasource) if datasource else None
     return dm
 
 
 def desired(module_args, datasource=None):
-    return datasource_module(module_args, datasource).get_desired_state()
+    return datasource_module(module_args, datasource)._resolve_desired().to_dict()
 
 
 @pytest.fixture
@@ -454,6 +457,13 @@ class TestConnection(ModuleTestCase):
         assert result["status"] == 500
         assert result["method"] == "GET"
 
+    def test_timeout_below_one_fails(self, api):
+        result = run_module(
+            grafana_datasource.main, dict(DS_ARGS, timeout=0), expect_success=False
+        )
+
+        assert result["msg"] == "timeout must be at least 1 second, not 0"
+
     @pytest.mark.parametrize(
         "args, message",
         [
@@ -770,54 +780,3 @@ class TestDeprecatedOptions:
 
         assert result["jsonData"] == {}
         assert result["secureJsonData"] == {}
-
-
-class TestDiff:
-    def test_get_diff(self):
-        ds = current_datasource(
-            secureJsonFields={"a": True, "b": False}, password="plain"
-        )
-
-        diff = DatasourceModule.get_diff(ds, None)
-
-        assert diff["after"] is None
-        before = diff["before"]
-        assert before["secureJsonFields"] == ["a"]
-        assert before["uid"] == DS_UID
-        assert "id" not in before
-        assert "password" not in before
-
-    def test_get_diff_payload(self):
-        diff = DatasourceModule.get_diff(
-            None, {"name": "x", "secureJsonData": {"pw": "secret"}}
-        )
-
-        assert diff == {
-            "before": None,
-            "after": {"name": "x", "secureJsonFields": ["pw"]},
-        }
-
-    def test_update_diff_without_datasource(self):
-        dm = datasource_module(DS_ARGS)
-
-        changed, diff = dm.get_update_diff({"name": "x"})
-
-        assert changed is True
-        assert diff["before"] is None
-
-    def test_update_payload_with_existing(self):
-        dm = datasource_module(DS_ARGS, datasource=current_datasource())
-        other = current_datasource(uid="zzz", version=9, jsonData={"k": "v"})
-
-        payload = dm.get_update_payload(existing=other)
-
-        assert payload["uid"] == "zzz"
-        assert payload["version"] == 9
-        assert payload["jsonData"] == {"k": "v"}
-
-    def test_update_payload_without_version(self):
-        existing = current_datasource()
-        del existing["version"]
-        dm = datasource_module(DS_ARGS, datasource=existing)
-
-        assert "version" not in dm.get_update_payload()

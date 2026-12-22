@@ -19,26 +19,8 @@ description:
     - Gather information about the datasources of one Grafana organization.
     - Look up a single datasource by O(uid) or O(name), or list every datasource
       when neither is set.
-    - Secret values are never returned. See RV(datasources) for how they are
-      reported.
 
 options:
-    org_id:
-        description:
-            - Grafana organization ID whose datasources are gathered.
-            - Not used when O(grafana_api_key) is set, because an API key only
-              belongs to one organization.
-            - Mutually exclusive with O(org_name).
-        default: 1
-        type: int
-    org_name:
-        description:
-            - Grafana organization name whose datasources are gathered.
-            - The authenticated user must be a member of this organization.
-            - Not used when O(grafana_api_key) is set, because an API key only
-              belongs to one organization.
-            - Mutually exclusive with O(org_id).
-        type: str
     name:
         description:
             - The exact name of the datasource to gather. The match is case
@@ -75,15 +57,9 @@ options:
         default: false
         type: bool
 
-notes:
-    - Only datasources the authenticated user is allowed to read are returned.
-    - When authenticating with a user and password, the module switches the user's
-      active organization in Grafana to O(org_id) or O(org_name). This change stays
-      after the task ends and also affects the user's browser sessions.
-
 extends_documentation_fragment:
-- community.grafana.basic_auth
-- community.grafana.api_key
+- community.grafana.rest_api_client
+- community.grafana.org_resource
 """
 
 EXAMPLES = """
@@ -121,9 +97,9 @@ EXAMPLES = """
 - name: Fail if the datasource is missing or unhealthy
   ansible.builtin.assert:
     that:
-      - ds.datasources | length == 1
-      - ds.datasources[0].health.status == "OK"
-    fail_msg: "{{ ds.datasources[0].health.message | default('Datasource not found') }}"
+      - "'P1809F7CD0C75ACF3' in ds.datasources"
+      - ds.datasources['P1809F7CD0C75ACF3'].health.status == "OK"
+    fail_msg: "{{ ds.datasources['P1809F7CD0C75ACF3'].health.message | default('Datasource not found') }}"
 
 - name: Gather the health of every datasource
   community.grafana.grafana_datasource_info:
@@ -136,14 +112,14 @@ EXAMPLES = """
 - name: List the datasources whose health check failed
   ansible.builtin.debug:
     msg: "{{ item.name }} ({{ item.uid }}): {{ item.health.message }}"
-  loop: "{{ all_datasources.datasources | selectattr('health.status', 'equalto', 'ERROR') }}"
+  loop: "{{ all_datasources.datasources.values() | selectattr('health.status', 'equalto', 'ERROR') }}"
   loop_control:
     label: "{{ item.name }}"
 
 - name: Get the uids of every prometheus datasource
   ansible.builtin.set_fact:
     prometheus_uids: >-
-      {{ all_datasources.datasources
+      {{ all_datasources.datasources.values()
          | selectattr('type', 'equalto', 'prometheus')
          | map(attribute='uid') }}
 """
@@ -151,8 +127,8 @@ EXAMPLES = """
 RETURN = """
 datasources:
   description:
-    - The gathered datasources, as Grafana returns them, ordered by name. Grafana
-      sorts names without regard to case.
+    - The gathered datasources, as Grafana returns them, keyed by the uid of each
+      datasource.
     - When O(name) or O(uid) is set, this holds one datasource, or is empty if it
       does not exist.
     - The fields depend on the Grafana version, the datasource type, and
@@ -167,10 +143,10 @@ datasources:
     - C(secureJsonFields) only lists which secrets are set, never their values,
       so it is returned as is.
   returned: always
-  type: list
-  elements: dict
+  type: dict
   sample:
-    - access: proxy
+    P1809F7CD0C75ACF3:
+      access: proxy
       apiVersion: ""
       basicAuth: true
       basicAuthUser: grafana
@@ -196,7 +172,8 @@ datasources:
       health:
         status: OK
         message: Successfully queried the Prometheus API.
-    - access: proxy
+    be2f1a3c-7d4e-4f5a-9b6c-1d2e3f4a5b6c:
+      access: proxy
       apiVersion: ""
       basicAuth: false
       basicAuthUser: ""
@@ -354,54 +331,95 @@ from ansible.module_utils.basic import AnsibleModule
 from ansible_collections.community.grafana.plugins.module_utils.api_clients._datasource import (
     DatasourceAPI,
 )
+from ansible_collections.community.grafana.plugins.module_utils.models._datasource import (
+    Datasource,
+)
 from ansible_collections.community.grafana.plugins.module_utils._rest_module import (
     GrafanaRestModule,
     handle_api_errors,
 )
-from ansible_collections.community.grafana.plugins.module_utils._sanitize import (
-    sanitize_datasource,
+from ansible_collections.community.grafana.plugins.module_utils._arg_spec_fragments import (
+    OrgResource,
+    RestApiClient,
 )
-from ansible_collections.community.grafana.plugins.module_utils import base
 
 
 class DatasourceInfoModule(GrafanaRestModule):
-    def __init__(self, module):
+    def __init__(self, module: AnsibleModule):
+        """
+        Build the datasource API.
+
+        Args:
+            module: The grafana_datasource_info module.
+
+        Raises:
+            GrafanaAPIError: The organization could not be looked up or
+                selected.
+        """
         super().__init__(module)
         self.api = DatasourceAPI(self.client)
 
     def gather(self):
-        datasources = self._find_datasources()
-        if self.params["gather_health"]:
-            for ds in datasources:
-                ds["health"] = self.api.get_health(ds["uid"])
-        return [sanitize_datasource(ds) for ds in datasources]
+        """
+        Gather the datasources that match the options.
+
+        With the gather_health option, the health check of each datasource is
+        run and added as its health.
+
+        Returns:
+            The datasources as Datasource.to_output formats them, keyed by uid.
+            Empty if none match.
+
+        Raises:
+            GrafanaAPIError: Grafana answered with an error.
+        """
+        datasources = {}
+        for response in self._find_datasources():
+            ds = Datasource(response)
+            datasources[ds.uid] = ds.to_output()
+            if self.params["gather_health"]:
+                datasources[ds.uid]["health"] = self.api.get_health(ds.uid)
+        return datasources
 
     def _find_datasources(self):
-        if self.params.get("uid"):
-            ds = self.api.get_by_uid(self.params["uid"])
+        """
+        Look up the datasource with the uid or name option, or list every one.
+
+        With the gather_all_details option, each listed datasource is looked up
+        by uid to get the fields that the list leaves out.
+
+        Returns:
+            A list of the datasources as Grafana returns them, which can be
+            empty.
+
+        Raises:
+            GrafanaAPIError: Grafana answered with an error.
+        """
+        p = self.params
+        if p.get("uid"):
+            ds = self.api.get_by_uid(p["uid"])
             return [ds] if ds else []
-        if self.params.get("name"):
-            ds = self.api.get_by_name(self.params["name"])
+        if p.get("name"):
+            ds = self.api.get_by_name(p["name"])
             return [ds] if ds else []
 
         datasources = self.api.list()
-        if not self.params["gather_all_details"]:
+        if not p["gather_all_details"]:
             return datasources
-
-        detailed = []
-        for ds in datasources:
-            # Keep the list entry if the datasource was deleted in the meantime.
-            detailed.append(self.api.get_by_uid(ds["uid"]) or ds)
-        return detailed
+        # Keep the list entry if the datasource was deleted in the meantime.
+        return [self.api.get_by_uid(ds["uid"]) or ds for ds in datasources]
 
 
 def setup_module_object():
-    argument_spec = base.grafana_argument_spec()
-    # The info module has no state, but the shared spec defines one.
-    argument_spec.pop("state", None)
+    """
+    Build the module and check its options.
+
+    Returns:
+        The AnsibleModule.
+    """
+    argument_spec = RestApiClient.argument_spec()
+    argument_spec.update(OrgResource.argument_spec())
     argument_spec.update(
-        org_id=dict(default=1, type="int"),
-        org_name=dict(type="str"),
         name=dict(type="str"),
         uid=dict(type="str"),
         gather_all_details=dict(type="bool", default=True),
@@ -411,16 +429,17 @@ def setup_module_object():
     return AnsibleModule(
         argument_spec=argument_spec,
         supports_check_mode=True,
-        required_together=[["url_username", "url_password", "org_id"]],
-        mutually_exclusive=[
-            ["url_username", "grafana_api_key"],
-            ["org_id", "org_name"],
-            ["name", "uid"],
-        ],
+        required_together=RestApiClient.required_together(),
+        mutually_exclusive=RestApiClient.mutually_exclusive()
+        + OrgResource.mutually_exclusive()
+        + [["name", "uid"]],
     )
 
 
 def main():
+    """
+    Run the module.
+    """
     module = setup_module_object()
     with handle_api_errors(module):
         datasources = DatasourceInfoModule(module).gather()

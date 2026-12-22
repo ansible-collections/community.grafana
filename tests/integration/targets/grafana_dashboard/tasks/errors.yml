@@ -173,11 +173,12 @@
       ansible.builtin.assert:
         that:
           - ambiguous_check is failed
-          - ambiguous_check.msg is search('uids. duplicate-1, duplicate-2')
+          - ambiguous_check.msg is search("Several dashboards are titled 'duplicate title'")
+          - ambiguous_check.uids | sort == ['duplicate-1', 'duplicate-2']
           - ambiguous is failed
-          - ambiguous.msg is search('uids. duplicate-1, duplicate-2')
+          - ambiguous.uids | sort == ['duplicate-1', 'duplicate-2']
           - ambiguous_delete is failed
-          - ambiguous_delete.msg is search('uids. duplicate-1, duplicate-2')
+          - ambiguous_delete.uids | sort == ['duplicate-1', 'duplicate-2']
           - ambiguous_info.dashboards | length == 2
           - ambiguous_info.dashboards.values() | map(attribute='tags') | flatten == []
 

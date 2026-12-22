@@ -15,6 +15,12 @@ class RestApiClient:
 
     @staticmethod
     def argument_spec():
+        """
+        Get the argument spec of the connection options.
+
+        Returns:
+            A new dict, which the caller can update with its own options.
+        """
         return dict(
             url=dict(aliases=["grafana_url"], type="str", required=True),
             url_username=dict(aliases=["grafana_user"], type="str", default="admin"),
@@ -66,6 +72,12 @@ class FolderResource:
 
     @staticmethod
     def argument_spec():
+        """
+        Get the argument spec of the folder options.
+
+        Returns:
+            A new dict, which the caller can update with its own options.
+        """
         return dict(
             folder=dict(type="str"),
             parent_folder=dict(type="str"),

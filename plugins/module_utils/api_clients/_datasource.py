@@ -26,9 +26,9 @@ class DatasourceAPI(GrafanaApi):
     GET_BY_NAME_PATH = "/api/datasources/name/"
     LIST_PATH = "/api/datasources"
 
-    def get_health(self, uid):
+    def get_health(self, uid: str):
         """
-        Run the datasource's health check and return its status and message.
+        Run the health check of a datasource.
 
         Grafana answers a failed check with HTTP 400 and the same body as a
         successful one, so that is read as a result, not an error. Any other
@@ -36,8 +36,13 @@ class DatasourceAPI(GrafanaApi):
         reported in the result instead of raised, so one datasource cannot stop
         the others from being reported.
 
-        Only status and message are returned: details is free form and set by
-        the plugin.
+        Args:
+            uid: The uid of the datasource.
+
+        Returns:
+            A dict with the status and message of the check. The status is
+            UNKNOWN if the check could not be run. Grafana's details field is
+            left out, because it is free form and set by the plugin.
         """
         try:
             response = self._get_or_none(

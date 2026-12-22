@@ -315,10 +315,10 @@
           - title_any.dashboard.folderUid == 'dt-sub'
 
           - title_any_several is failed
-          - title_any_several.msg is search("Several dashboards are titled 'same title' in different folders")
+          - title_any_several.msg == "Several dashboards are titled 'same title'. Set the uid option, or the folder option, to choose one."
           - title_any_several.uids | sort == [title_general.uid, title_sub.uid] | sort
           - title_any_delete_several is failed
-          - title_any_delete_several.msg is search("Several dashboards are titled 'same title' in different folders")
+          - title_any_delete_several.msg == title_any_several.msg
 
           - title_general is changed
           - title_general.msg == 'Dashboard same title created'

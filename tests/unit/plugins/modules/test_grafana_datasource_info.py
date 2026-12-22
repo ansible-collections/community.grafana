@@ -60,7 +60,10 @@ class TestGrafanaDatasourceInfo(ModuleTestCase):
         result = run_module(grafana_datasource_info.main, grafana_args())
 
         assert result["changed"] is False
-        assert result["datasources"] == [detail("a", "A"), detail("b", "B")]
+        assert result["datasources"] == {
+            "a": detail("a", "A"),
+            "b": detail("b", "B"),
+        }
         assert api.calls() == [
             ("GET", LIST_PATH),
             ("GET", "/api/datasources/uid/a"),
@@ -73,7 +76,7 @@ class TestGrafanaDatasourceInfo(ModuleTestCase):
 
         result = run_module(grafana_datasource_info.main, grafana_args())
 
-        assert result["datasources"] == [list_entry("a", "A")]
+        assert result["datasources"] == {"a": list_entry("a", "A")}
 
     def test_all_without_details(self, api):
         api.route("GET", LIST_PATH, [list_entry("a", "A")])
@@ -82,7 +85,7 @@ class TestGrafanaDatasourceInfo(ModuleTestCase):
             grafana_datasource_info.main, grafana_args(gather_all_details=False)
         )
 
-        assert result["datasources"] == [list_entry("a", "A")]
+        assert result["datasources"] == {"a": list_entry("a", "A")}
         assert api.calls() == [("GET", LIST_PATH)]
 
     def test_no_datasources(self, api):
@@ -90,7 +93,7 @@ class TestGrafanaDatasourceInfo(ModuleTestCase):
 
         result = run_module(grafana_datasource_info.main, grafana_args())
 
-        assert result["datasources"] == []
+        assert result["datasources"] == {}
 
     def test_by_name(self, api):
         api.route("GET", "/api/datasources/name/my%20ds", detail("a", "my ds"))
@@ -100,7 +103,7 @@ class TestGrafanaDatasourceInfo(ModuleTestCase):
             grafana_args(name="my ds", gather_all_details=False),
         )
 
-        assert result["datasources"] == [detail("a", "my ds")]
+        assert result["datasources"] == {"a": detail("a", "my ds")}
         assert api.calls() == [("GET", "/api/datasources/name/my%20ds")]
 
     def test_by_uid(self, api):
@@ -108,7 +111,7 @@ class TestGrafanaDatasourceInfo(ModuleTestCase):
 
         result = run_module(grafana_datasource_info.main, grafana_args(uid="a"))
 
-        assert result["datasources"] == [detail("a", "A")]
+        assert result["datasources"] == {"a": detail("a", "A")}
 
     @pytest.mark.parametrize(
         "args, path",
@@ -123,7 +126,7 @@ class TestGrafanaDatasourceInfo(ModuleTestCase):
         result = run_module(grafana_datasource_info.main, grafana_args(**args))
 
         assert result["changed"] is False
-        assert result["datasources"] == []
+        assert result["datasources"] == {}
 
     def test_health(self, api):
         api.route("GET", LIST_PATH, [list_entry("a", "A"), list_entry("b", "B")])
@@ -142,10 +145,10 @@ class TestGrafanaDatasourceInfo(ModuleTestCase):
             grafana_args(gather_all_details=False, gather_health=True),
         )
 
-        assert [ds["health"] for ds in result["datasources"]] == [
-            {"status": "OK", "message": "fine"},
-            {"status": "ERROR", "message": "down"},
-        ]
+        assert {uid: ds["health"] for uid, ds in result["datasources"].items()} == {
+            "a": {"status": "OK", "message": "fine"},
+            "b": {"status": "ERROR", "message": "down"},
+        }
 
     def test_health_of_single_datasource(self, api):
         api.route("GET", "/api/datasources/uid/a", detail("a", "A"))
@@ -155,7 +158,7 @@ class TestGrafanaDatasourceInfo(ModuleTestCase):
             grafana_datasource_info.main, grafana_args(uid="a", gather_health=True)
         )
 
-        assert result["datasources"][0]["health"]["status"] == "UNKNOWN"
+        assert result["datasources"]["a"]["health"]["status"] == "UNKNOWN"
 
     def test_secrets_are_redacted(self, api):
         api.route(
@@ -172,7 +175,7 @@ class TestGrafanaDatasourceInfo(ModuleTestCase):
 
         result = run_module(grafana_datasource_info.main, grafana_args(uid="a"))
 
-        ds = result["datasources"][0]
+        ds = result["datasources"]["a"]
         assert ds["password"] == SENSITIVE_VALUE
         assert ds["jsonData"] == {"password": SENSITIVE_VALUE, "tlsAuth": True}
         assert "hunter2" not in ds["url"]
@@ -229,6 +232,13 @@ class TestGrafanaDatasourceInfo(ModuleTestCase):
             % (GRAFANA_URL, LIST_PATH)
         )
         assert result["status"] == 403
+
+    def test_timeout_below_one_fails(self, api):
+        result = run_module(
+            grafana_datasource_info.main, grafana_args(timeout=0), expect_success=False
+        )
+
+        assert result["msg"] == "timeout must be at least 1 second, not 0"
 
     def test_name_and_uid_are_exclusive(self):
         result = run_module(

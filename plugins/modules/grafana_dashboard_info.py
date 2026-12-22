@@ -54,9 +54,6 @@ extends_documentation_fragment:
 - community.grafana.rest_api_client
 - community.grafana.org_resource
 - community.grafana.folder_resource
-
-notes:
-- Only dashboards the authenticated user is allowed to read are returned.
 """
 
 EXAMPLES = """
@@ -75,7 +72,7 @@ EXAMPLES = """
 
 - name: Save the dashboard JSON to a file
   ansible.builtin.copy:
-    content: "{{ node_exporter.dashboards["node-exporter-full"].model | to_nice_json }}"
+    content: "{{ node_exporter.dashboards['node-exporter-full'].model | to_nice_json }}"
     dest: /path/to/dashboards/node-exporter-full.json
   when: node_exporter.dashboards | length == 1
 
@@ -213,9 +210,11 @@ dashboards:
 
 from ansible.module_utils.basic import AnsibleModule
 from ansible_collections.community.grafana.plugins.module_utils.api_clients._dashboard import (
-    Dashboard,
     DashboardAPI,
     FolderAPI,
+)
+from ansible_collections.community.grafana.plugins.module_utils.models._dashboard import (
+    Dashboard,
 )
 from ansible_collections.community.grafana.plugins.module_utils._rest_module import (
     GrafanaRestModule,
@@ -229,13 +228,38 @@ from ansible_collections.community.grafana.plugins.module_utils._arg_spec_fragme
 
 
 class DashboardInfoModule(GrafanaRestModule):
-    def __init__(self, module):
+    def __init__(self, module: AnsibleModule):
+        """
+        Build the dashboard and folder APIs.
+
+        Args:
+            module: The grafana_dashboard_info module.
+
+        Raises:
+            GrafanaAPIError: The organization could not be looked up or
+                selected.
+        """
         super().__init__(module)
         self.api = DashboardAPI(self.client)
         self.folders = FolderAPI(self.client)
 
     def gather(self):
-        """Return the gathered dashboards, keyed by uid."""
+        """
+        Gather the dashboards that match the options.
+
+        A dashboard is looked up by the uid option if it is set, otherwise
+        searched for by the folder, title and tags options. With the
+        gather_model option, each search result is looked up by uid to add its
+        version, provisioned and dashboard JSON.
+
+        Returns:
+            The dashboards as Dashboard.to_output formats them, keyed by uid.
+            Empty if none match.
+
+        Raises:
+            GrafanaAPIError: Grafana answered with an error, or the folder
+                option names a folder that does not exist.
+        """
         uid = self.params.get("uid")
         dashboards = []
 
@@ -255,7 +279,17 @@ class DashboardInfoModule(GrafanaRestModule):
         return {d["uid"]: d for d in dashboards}
 
     def _query_dashboards(self):
-        """Return the search results that match the folder, title and tags options."""
+        """
+        Search for the dashboards that match the folder, title and tags options.
+
+        Returns:
+            The search results. The title must match exactly, and only
+            dashboards directly in the folder are included.
+
+        Raises:
+            GrafanaAPIError: Grafana answered with an error, or the folder
+                option names a folder that does not exist.
+        """
         p = self.params
         folder_uids = None  # search all folders
 
@@ -277,6 +311,12 @@ class DashboardInfoModule(GrafanaRestModule):
 
 
 def setup_module_object():
+    """
+    Build the module and check its options.
+
+    Returns:
+        The AnsibleModule.
+    """
     argument_spec = RestApiClient.argument_spec()
     argument_spec.update(OrgResource.argument_spec())
     argument_spec.update(FolderResource.argument_spec())
@@ -303,6 +343,9 @@ def setup_module_object():
 
 
 def main():
+    """
+    Run the module.
+    """
     module = setup_module_object()
     with handle_api_errors(module):
         dashboards = DashboardInfoModule(module).gather()

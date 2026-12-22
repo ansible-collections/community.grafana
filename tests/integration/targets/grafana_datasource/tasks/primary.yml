@@ -130,9 +130,9 @@
           - update_check.datasource.url == 'http://prometheus-new.company.com:9090'
           - update_check.diff.before.url == 'http://prometheus.company.com:9090'
           - update_check.diff.after.url == 'http://prometheus-new.company.com:9090'
-          - update_check_info.datasources[0].url == 'http://prometheus.company.com:9090'
-          - update_check_info.datasources[0].user == 'prom-user'
-          - update_check_info.datasources[0].version == create.datasource.version
+          - (update_check_info.datasources.values() | first).url == 'http://prometheus.company.com:9090'
+          - (update_check_info.datasources.values() | first).user == 'prom-user'
+          - (update_check_info.datasources.values() | first).version == create.datasource.version
 
           - update is changed
           - update.msg == 'Datasource datasource-primary updated'
@@ -200,8 +200,8 @@
           - merge_check.diff.after.jsonData.timeInterval == '1m'
           - merge_check.diff.after.jsonData.queryTimeout == '60s'
           - merge_check.diff.after.jsonData.httpMethod == 'POST'
-          - merge_check_info.datasources[0].jsonData.timeInterval == '30s'
-          - "'queryTimeout' not in merge_check_info.datasources[0].jsonData"
+          - (merge_check_info.datasources.values() | first).jsonData.timeInterval == '30s'
+          - "'queryTimeout' not in (merge_check_info.datasources.values() | first).jsonData"
 
           - merge is changed
           - merge.datasource.jsonData.timeInterval == '1m'
@@ -311,7 +311,7 @@
           - secret_new_check is changed
           - "'httpHeaderValue2' in secret_new_check.diff.after.secureJsonFields"
           - "'httpHeaderValue2' not in secret_new_check.diff.before.secureJsonFields"
-          - "'httpHeaderValue2' not in (secret_new_check_info.datasources[0].secureJsonFields | default({}))"
+          - "'httpHeaderValue2' not in ((secret_new_check_info.datasources.values() | first).secureJsonFields | default({}))"
 
           - secret_new is changed
           - secret_new.datasource.secureJsonFields.httpHeaderValue2 == true
@@ -407,7 +407,7 @@
           - default_switch is changed
           - default_switch.datasource.isDefault == true
           - default_switch_idem is not changed
-          - default_previous_info.datasources[0].isDefault == false
+          - (default_previous_info.datasources.values() | first).isDefault == false
           - default_unset is changed
           - default_unset.datasource.isDefault == false
 
@@ -641,8 +641,8 @@
           - uid_change is failed
           - uid_change is not changed
           - uid_change.msg is search('has the uid uid1, not uid2')
-          - uid_set_info.datasources[0].uid == uid_create_without.datasource.uid
-          - uid_change_info.datasources[0].uid == 'uid1'
+          - (uid_set_info.datasources.values() | first).uid == uid_create_without.datasource.uid
+          - (uid_change_info.datasources.values() | first).uid == 'uid1'
           - uid_change_new_info.datasources | length == 0
 
     - name: Rename datasource found by uid - check mode
@@ -673,7 +673,7 @@
           - uid_rename_check is changed
           - uid_rename_check.diff.before.name == 'datasource-with-uid'
           - uid_rename_check.diff.after.name == 'datasource-renamed'
-          - uid_rename_check_info.datasources[0].name == 'datasource-with-uid'
+          - (uid_rename_check_info.datasources.values() | first).name == 'datasource-with-uid'
           - uid_rename is changed
           - uid_rename.datasource.name == 'datasource-renamed'
           - uid_rename.datasource.uid == 'uid1'

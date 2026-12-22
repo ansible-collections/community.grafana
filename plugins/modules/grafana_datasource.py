@@ -432,9 +432,6 @@ notes:
   managed with O(json_data) and O(secure_json_data) alone keeps its current
   values for these keys when it is updated. Keys set in O(json_data) always
   take precedence over values from deprecated options and their defaults.
-- When authenticating with a user and password, the module switches the user's active
-  organization in Grafana to O(org_id) or O(org_name). This change stays after the
-  task ends and also affects the user's browser sessions.
 """
 
 EXAMPLES = """
@@ -763,6 +760,10 @@ from ansible.module_utils.basic import AnsibleModule
 from ansible_collections.community.grafana.plugins.module_utils.api_clients._datasource import (
     DatasourceAPI,
 )
+from ansible_collections.community.grafana.plugins.module_utils.models._datasource import (
+    Datasource,
+    DesiredDatasource,
+)
 from ansible_collections.community.grafana.plugins.module_utils._rest_module import (
     GrafanaRestModule,
     handle_api_errors,
@@ -771,33 +772,6 @@ from ansible_collections.community.grafana.plugins.module_utils._arg_spec_fragme
     OrgResource,
     RestApiClient,
 )
-from ansible_collections.community.grafana.plugins.module_utils._sanitize import (
-    sanitize_datasource,
-)
-from ansible_collections.community.grafana.plugins.module_utils import base
-
-# Fields of a datasource that Grafana lets you write. Anything else returned by
-# the API (id, orgId, readOnly, typeLogoUrl, secureJsonFields, ...) is read only.
-WRITABLE_FIELDS = (
-    "name",
-    "type",
-    "access",
-    "url",
-    "user",
-    "database",
-    "basicAuth",
-    "basicAuthUser",
-    "withCredentials",
-    "isDefault",
-    "jsonData",
-    "apiVersion",
-)
-
-# Datasource types that Grafana renamed. The key is the old name a user may
-# still pass, the value is the name Grafana now reports.
-RENAMED_TYPES = {
-    "postgres": "grafana-postgresql-datasource",
-}
 
 
 class DeprecatedOptionsMixin:
@@ -805,7 +779,7 @@ class DeprecatedOptionsMixin:
     Turns the options deprecated in community.grafana 3.1.0 into payload values.
 
     Every method here can be removed in 4.0.0, together with this class's place
-    in DatasourceModule's bases, the call in DatasourceModule.get_desired_state,
+    in DatasourceModule's bases, the call in DatasourceModule._resolve_desired,
     and the deprecated options in setup_module_object.
 
     Each helper returns a tuple of three dicts: top level fields, jsonData keys,
@@ -876,7 +850,16 @@ class DeprecatedOptionsMixin:
     }
 
     def get_deprecated_payload(self):
-        self._use_deprecated_defaults = self.datasource is None or any(
+        """
+        Turn the deprecated options into payload values.
+
+        Uses existing_ds, so it must be set first.
+
+        Returns:
+            A tuple of three dicts: top level fields, jsonData keys, and
+            secureJsonData keys.
+        """
+        self._use_deprecated_defaults = self.existing_ds is None or any(
             self.params.get(option) is not None for option in self.DEPRECATED_OPTIONS
         )
         self._deprecated_params = dict(self.params)
@@ -1056,32 +1039,58 @@ class DeprecatedOptionsMixin:
 
 
 class DatasourceModule(DeprecatedOptionsMixin, GrafanaRestModule):
-    def __init__(self, module):
+    def __init__(self, module: AnsibleModule):
+        """
+        Find the existing datasource, and work out the desired one.
+
+        Fails the module if state=present and there is no datasource with the
+        uid option, and no name to create one with.
+
+        Args:
+            module: The grafana_datasource module.
+
+        Raises:
+            GrafanaAPIError: Grafana answered with an error.
+        """
         super().__init__(module)
         self.api = DatasourceAPI(self.client)
-        self.datasource = self.get_datasource()
 
-    def get_datasource(self):
+        # Whether the datasource already exists, and what it is like now.
+        self.existing_ds = self._find_existing_datasource()
+
+        # The datasource the user asked for. The defaults of the deprecated
+        # options depend on whether the datasource exists, so this comes second.
+        self.desired = self._resolve_desired()
+
+    def _find_existing_datasource(self):
         """
-        Return the existing datasource, or None if it does not exist.
+        Find the datasource as it is now in Grafana.
 
-        When O(uid) is set it is the first thing used to find the datasource, so a
-        datasource with the same name but another uid is not matched.
+        When the uid option is set it is the first thing used to find the
+        datasource, so a datasource with the same name but another uid is not
+        matched if there is one with this uid. Fails the module if state=present
+        and there is no datasource with the uid, and no name to create one with.
+
+        Returns:
+            The existing Datasource, or None if it does not exist.
+
+        Raises:
+            GrafanaAPIError: Grafana answered with an error.
         """
         uid = self.params.get("uid")
         name = self.params.get("name")
-        state = self.params.get("state")
+        state = self.params["state"]
         if uid:
-            datasource = self.api.get_by_uid(uid)
-            if datasource:
-                return datasource
+            response = self.api.get_by_uid(uid)
+            if response:
+                return Datasource(response)
 
             # With state=absent, a datasource found by name that has another uid
             # is not the one the user asked to delete.
             if state == "absent":
                 return None
 
-            if not name and state == "present":
+            if not name:
                 self.module.fail_json(
                     msg=(
                         f"Could not find a datasource with the UID {uid}, so the name "
@@ -1089,41 +1098,19 @@ class DatasourceModule(DeprecatedOptionsMixin, GrafanaRestModule):
                     )
                 )
 
-        return self.api.get_by_name(name) if name else None
+        response = self.api.get_by_name(name) if name else None
+        return Datasource(response) if response else None
 
-    def create_datasource(self):
-        """Create the datasource and return it as Grafana now reports it."""
-        payload = self.get_desired_state()
-        response = self.api.create(payload)
-        self.datasource = self.api.get_by_uid(response["datasource"]["uid"])
-
-        # Grafana makes the first datasource of an organization the default one,
-        # whatever isDefault says, so set it again if needed.
-        if self.datasource.get("isDefault") != payload.get("isDefault", False):
-            self.update_datasource()
-        return self.datasource
-
-    def update_datasource(self, payload=None):
-        """Update the datasource and return it as Grafana now reports it."""
-        if payload is None:
-            payload = self.get_update_payload()
-        uid = self.datasource["uid"]
-        self.api.update(uid, payload)
-        self.datasource = self.api.get_by_uid(uid)
-        return self.datasource
-
-    def delete_datasource(self):
-        self.api.delete(self.datasource["uid"])
-
-    # Payloads
-
-    def get_desired_state(self):
+    def _resolve_desired(self):
         """
-        The datasource fields the user asked for, built from the module params.
+        Work out the datasource the user asked for from the options.
 
         Fields the user did not set are left out, so that on update they keep
         their current value in Grafana. Keys in json_data and secure_json_data
         take precedence over values built from deprecated options.
+
+        Returns:
+            The DesiredDatasource.
         """
         p = self.params
         desired = {
@@ -1152,127 +1139,71 @@ class DatasourceModule(DeprecatedOptionsMixin, GrafanaRestModule):
         desired["secureJsonData"] = dict(
             deprecated_secure, **(p.get("secure_json_data") or {})
         )
-        return desired
+        return DesiredDatasource(desired)
 
-    def get_update_payload(self, existing=None):
+    def updated_from(self, existing: Datasource):
         """
-        Body for PUT /api/datasources/uid/<uid>.
+        Apply the desired datasource on top of an existing one.
 
-        existing defaults to the datasource found when the module started.
+        Args:
+            existing: The datasource as it is now.
 
-        Grafana's update replaces the whole datasource, so the payload starts from
-        the existing datasource and applies the desired state on top. jsonData is
-        merged key by key, so keys the user did not set are kept.
+        Returns:
+            The Datasource to save over existing. Its secrets depend on the
+            enforce_secure_data option.
         """
-        if existing is None:
-            existing = self.datasource
-        desired = self.get_desired_state()
+        return self.desired.update(existing, self.params["enforce_secure_data"])
 
-        payload = {k: existing[k] for k in WRITABLE_FIELDS if k in existing}
-        for key, value in desired.items():
-            if key not in ("uid", "jsonData", "secureJsonData"):
-                payload[key] = value
+    # Changes
 
-        payload["type"] = self._match_existing_type(
-            payload.get("type"), existing.get("type")
-        )
-        payload["jsonData"] = dict(
-            existing.get("jsonData") or {}, **desired["jsonData"]
-        )
-
-        # The uid cannot change on update. version turns on Grafana's check that
-        # nobody else changed the datasource since it was read.
-        payload["uid"] = existing["uid"]
-        if "version" in existing:
-            payload["version"] = existing["version"]
-
-        secure_json_data = self._secure_json_data_to_send(
-            desired["secureJsonData"], existing
-        )
-        if secure_json_data:
-            payload["secureJsonData"] = secure_json_data
-        return payload
-
-    @staticmethod
-    def _match_existing_type(desired_type, existing_type):
-        """Keep the existing type if the user gave an older name for it."""
-        if RENAMED_TYPES.get(desired_type) == existing_type:
-            return existing_type
-        return desired_type
-
-    def _secure_json_data_to_send(self, desired_secure, existing):
+    def create(self):
         """
-        Grafana never returns secret values, so they cannot be compared.
+        Create the desired datasource in Grafana.
 
-        With enforce_secure_data, every secret is sent. Otherwise only secrets that
-        are not set in Grafana yet are sent, which cannot overwrite anything.
+        Returns:
+            The new Datasource, as Grafana now reports it.
+
+        Raises:
+            GrafanaAPIError: Grafana refused the request.
         """
-        if self.params.get("enforce_secure_data"):
-            return dict(desired_secure)
-        already_set = existing.get("secureJsonFields") or {}
-        return {k: v for k, v in desired_secure.items() if not already_set.get(k)}
+        response = self.api.create(self.desired.to_payload())
+        created = Datasource(self.api.get_by_uid(response["datasource"]["uid"]))
 
-    # Comparison and diffs. Secret values never appear in a diff, only key names.
+        # Grafana makes the first datasource of an organization the default one,
+        # whatever isDefault says, so set it again if needed.
+        if created.is_default != self.desired.is_default:
+            return self.update(self.updated_from(created))
+        return created
 
-    @staticmethod
-    def _diff_view(datasource):
-        view = {k: datasource.get(k) for k in WRITABLE_FIELDS if k in datasource}
-        if "uid" in datasource:
-            view["uid"] = datasource["uid"]
-        secret_keys = set(datasource.get("secureJsonData") or {})
-        secret_keys.update(
-            k for k, v in (datasource.get("secureJsonFields") or {}).items() if v
-        )
-        view["secureJsonFields"] = sorted(secret_keys)
-        return view
-
-    def get_update_diff(self, updated):
+    def update(self, datasource: Datasource):
         """
-        Compare the existing datasource with what an update would write.
+        Update a datasource in Grafana.
 
-        Returns (changed, diff). changed is True when any field would change, or
-        when secrets would be sent, since those cannot be compared.
+        Args:
+            datasource: The datasource to save, as updated_from makes it.
 
-        The comparison uses the real values. The diff has secret looking values
-        replaced, so a change to one of them shows as changed with no visible
-        difference.
+        Returns:
+            The saved Datasource, as Grafana now reports it.
+
+        Raises:
+            GrafanaAPIError: Grafana refused the update, for example because the
+                datasource changed since it was read.
         """
-        if not self.datasource:
-            return True, self.get_diff(None, updated)
-
-        before = self._diff_view(self.datasource)
-        after = self._diff_view(
-            dict(updated, secureJsonFields=self.datasource.get("secureJsonFields"))
-        )
-        for view in (before, after):
-            view["jsonData"] = view.get("jsonData") or {}
-
-        changed = before != after or bool(updated.get("secureJsonData"))
-        diff = {
-            "before": sanitize_datasource(before),
-            "after": sanitize_datasource(after),
-        }
-        return changed, diff
-
-    @classmethod
-    def get_diff(cls, before, after):
-        """
-        A diff between two datasources, or None for one that does not exist.
-
-        Either side can be a datasource from Grafana or a payload.
-        """
-        return {
-            "before": sanitize_datasource(cls._diff_view(before)) if before else None,
-            "after": sanitize_datasource(cls._diff_view(after)) if after else None,
-        }
+        self.api.update(datasource.uid, datasource.to_payload())
+        return Datasource(self.api.get_by_uid(datasource.uid))
 
 
 def setup_module_object():
-    argument_spec = base.grafana_argument_spec()
+    """
+    Build the module and check its options.
 
-    argument_spec.update(RestApiClient.argument_spec())
+    Returns:
+        The AnsibleModule.
+    """
+    argument_spec = RestApiClient.argument_spec()
     argument_spec.update(OrgResource.argument_spec())
     argument_spec.update(
+        state=dict(choices=["present", "absent"], default="present"),
         name=dict(type="str"),
         uid=dict(type="str"),
         ds_type=dict(type="str"),
@@ -1321,7 +1252,7 @@ def setup_module_object():
             removed_from_collection="community.grafana",
         )
 
-    module = AnsibleModule(
+    return AnsibleModule(
         argument_spec=argument_spec,
         supports_check_mode=True,
         required_together=RestApiClient.required_together()
@@ -1340,71 +1271,106 @@ def setup_module_object():
             ["state", "present", ["ds_type"]],
         ],
     )
-    return module
 
 
-def do_present_state(dm, result, module):
-    if not dm.datasource:
-        desired = dm.get_desired_state()
+def fail_if_uid_differs(existing: Datasource, module: AnsibleModule):
+    """
+    Fail the module if the uid option is not the uid of the datasource.
+
+    Grafana 13 cannot change the uid of a datasource, and earlier versions do
+    not agree on how to do it, so a different uid is an error instead of being
+    ignored.
+
+    Args:
+        existing: The datasource as it is now.
+        module: The AnsibleModule.
+    """
+    uid = module.params.get("uid")
+    if uid and uid != existing.uid:
+        module.fail_json(
+            msg=(
+                f"Datasource {existing.name} has the uid {existing.uid}, not {uid}. "
+                "The uid of an existing datasource cannot be changed. Delete the "
+                "datasource and create it again to use another uid."
+            ),
+            datasource=existing.to_output(),
+        )
+
+
+def do_present_state(dm: DatasourceModule, result: dict, module: AnsibleModule):
+    """
+    Create the datasource, or update it if it differs from the desired one.
+
+    In check mode, the datasource is not saved, and the result holds the
+    datasource as it would be. Fails the module if the uid option is not the uid
+    of the existing datasource.
+
+    Args:
+        dm: The module, with the desired and existing datasources.
+        result: The module result, updated with changed, msg, diff and
+            datasource.
+        module: The AnsibleModule.
+
+    Raises:
+        GrafanaAPIError: Grafana refused the create or update.
+    """
+    existing = dm.existing_ds
+    if existing is None:
         result["changed"] = True
-        result["msg"] = f"Datasource {desired.get('name')} created"
-        if module.check_mode:
-            datasource = desired
-        else:
-            datasource = dm.create_datasource()
-        result["diff"] = dm.get_diff(None, datasource)
+        result["msg"] = f"Datasource {dm.desired.name} created"
+        datasource = dm.desired if module.check_mode else dm.create()
+        result["diff"] = {"before": None, "after": datasource.to_diff()}
+        result["datasource"] = datasource.to_output()
+        return
 
-    else:
-        # Grafana 13 cannot change the uid of a datasource, and earlier versions
-        # do not agree on how to do it, so a different uid is an error instead of
-        # being ignored.
-        uid = module.params.get("uid")
-        if uid and uid != dm.datasource.get("uid"):
-            module.fail_json(
-                msg=(
-                    f"Datasource {dm.datasource.get('name')} has the uid "
-                    f"{dm.datasource.get('uid')}, not {uid}. The uid of an existing "
-                    "datasource cannot be changed. Delete the datasource and create "
-                    "it again to use another uid."
-                ),
-                datasource=sanitize_datasource(dm.datasource),
-            )
-
-        updated = dm.get_update_payload()
-        change_required, diff = dm.get_update_diff(updated)
-        datasource = dm.datasource
-        if change_required:
-            result["changed"] = True
-            result["msg"] = f"Datasource {dm.datasource.get('name')} updated"
-            result["diff"] = diff
-            if module.check_mode:
-                datasource = dict(dm.datasource, **updated)
-            else:
-                datasource = dm.update_datasource(updated)
-        else:
-            result["msg"] = f"Datasource {dm.datasource.get('name')} unchanged"
-
-    result["datasource"] = sanitize_datasource(datasource)
-
-
-def do_absent_state(dm, result, module):
-    result["datasource"] = None
-    if not dm.datasource:
-        uid = module.params.get("uid")
-        if uid:
-            result["msg"] = f"Datasource with uid {uid} does not exist."
-        else:
-            result["msg"] = f"Datasource {module.params['name']} does not exist."
+    fail_if_uid_differs(existing, module)
+    updated = dm.updated_from(existing)
+    if updated.matches(existing):
+        result["msg"] = f"Datasource {existing.name} unchanged"
+        result["datasource"] = existing.to_output()
         return
 
     result["changed"] = True
-    result["msg"] = f"Datasource {dm.datasource.get('name')} deleted."
-    result["diff"] = dm.get_diff(dm.datasource, None)
+    result["msg"] = f"Datasource {existing.name} updated"
+    result["diff"] = {"before": existing.to_diff(), "after": updated.to_diff()}
+    datasource = updated if module.check_mode else dm.update(updated)
+    result["datasource"] = datasource.to_output()
+
+
+def do_absent_state(dm: DatasourceModule, result: dict, module: AnsibleModule):
+    """
+    Delete the datasource if it exists.
+
+    In check mode, the datasource is not deleted.
+
+    Args:
+        dm: The module, with the existing datasource.
+        result: The module result, updated with changed, msg, diff and
+            datasource.
+        module: The AnsibleModule.
+
+    Raises:
+        GrafanaAPIError: Grafana refused the delete.
+    """
+    existing = dm.existing_ds
+    result["datasource"] = None
+    if existing is None:
+        uid = module.params.get("uid")
+        label = f"with uid {uid}" if uid else module.params["name"]
+        result["msg"] = f"Datasource {label} does not exist."
+        return
+
+    result["changed"] = True
+    result["msg"] = f"Datasource {existing.name} deleted."
+    result["diff"] = {"before": existing.to_diff(), "after": None}
     if not module.check_mode:
-        dm.delete_datasource()
+        dm.api.delete(existing.uid)
 
 
 def main():
+    """
+    Run the module.
+    """
     module = setup_module_object()
     result = {"changed": False}
 
