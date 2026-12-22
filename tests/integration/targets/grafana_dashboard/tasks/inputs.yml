@@ -53,8 +53,8 @@
       ansible.builtin.assert:
         that:
           - inputs_create_check is changed
-          - inputs_create_check.diff.after.dashboard.panels[0].datasource.uid == 'prom-a'
-          - "'__inputs' not in inputs_create_check.diff.after.dashboard"
+          - inputs_create_check.diff.after.model.panels[0].datasource.uid == 'prom-a'
+          - "'__inputs' not in inputs_create_check.diff.after.model"
           - inputs_create_check_info.dashboards | length == 0
 
           - inputs_create is changed
@@ -105,8 +105,8 @@
         that:
           - inputs_update_check is changed
           - inputs_update_check.msg == 'Dashboard inputs dashboard updated'
-          - inputs_update_check.diff.before.dashboard.panels[0].datasource.uid == 'prom-a'
-          - inputs_update_check.diff.after.dashboard.panels[0].datasource.uid == 'prom-b'
+          - inputs_update_check.diff.before.model.panels[0].datasource.uid == 'prom-a'
+          - inputs_update_check.diff.after.model.panels[0].datasource.uid == 'prom-b'
           - (inputs_update_check_info.dashboards.values() | first).model.panels[0].datasource.uid == 'prom-a'
 
           - inputs_update is changed

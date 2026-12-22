@@ -1,6 +1,7 @@
 ---
 # Create and update a dashboard from the content option. The content has no
-# uid, so the dashboard is found by its title in the root folder.
+# uid and no folder is set, so the dashboard is found by its title in every
+# folder.
 - name: Test a dashboard from content
   block:
     ###########################################################################
@@ -47,7 +48,7 @@
           # Grafana generates the uid when the dashboard is created.
           - content_create_check.uid is none
           - content_create_check.diff.before is none
-          - "'uid' not in content_create_check.diff.after.dashboard"
+          - "'uid' not in content_create_check.diff.after.model"
           - content_create_check_info.dashboards | length == 0
 
           - content_create is changed
@@ -104,11 +105,11 @@
           - content_update_check is changed
           - content_update_check.msg == 'Dashboard content dashboard updated'
           - content_update_check.uid == content_create.uid
-          - content_update_check.diff.before.dashboard.panels == []
-          - content_update_check.diff.after.dashboard.panels[0].title == 'Notes'
+          - content_update_check.diff.before.model.panels == []
+          - content_update_check.diff.after.model.panels[0].title == 'Notes'
           # The generated uid is not shown as a change.
-          - content_update_check.diff.before.dashboard.uid == content_create.uid
-          - content_update_check.diff.after.dashboard.uid == content_create.uid
+          - content_update_check.diff.before.model.uid == content_create.uid
+          - content_update_check.diff.after.model.uid == content_create.uid
           - (content_update_check_info.dashboards.values() | first).model.panels == []
 
           - content_update is changed

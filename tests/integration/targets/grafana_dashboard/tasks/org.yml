@@ -137,7 +137,7 @@
       ansible.builtin.assert:
         that:
           - org_update_check is changed
-          - org_update_check.diff.after.dashboard.title == 'test in second org'
+          - org_update_check.diff.after.model.title == 'test in second org'
           - org_update is changed
           - org_update.dashboard.title == 'test in second org'
           - org_update.dashboard.version == 2

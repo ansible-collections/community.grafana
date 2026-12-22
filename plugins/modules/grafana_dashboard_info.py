@@ -213,9 +213,9 @@ dashboards:
 
 from ansible.module_utils.basic import AnsibleModule
 from ansible_collections.community.grafana.plugins.module_utils.api_clients._dashboard import (
+    Dashboard,
     DashboardAPI,
     FolderAPI,
-    format_dashboard_for_module_output,
 )
 from ansible_collections.community.grafana.plugins.module_utils._rest_module import (
     GrafanaRestModule,
@@ -242,7 +242,7 @@ class DashboardInfoModule(GrafanaRestModule):
         if uid:
             response = self.api.get_by_uid(uid)
             if response:
-                dashboards = [format_dashboard_for_module_output(response)]
+                dashboards = [Dashboard(response).to_output()]
 
         else:
             for dash_data in self._query_dashboards():
@@ -250,7 +250,7 @@ class DashboardInfoModule(GrafanaRestModule):
                     # Attempt to gather detailed data. But fallback if data is None,
                     # for example when the dashboard was deleted in the meantime.
                     dash_data = self.api.get_by_uid(dash_data["uid"]) or dash_data
-                dashboards.append(format_dashboard_for_module_output(dash_data))
+                dashboards.append(Dashboard(dash_data).to_output())
 
         return {d["uid"]: d for d in dashboards}
 

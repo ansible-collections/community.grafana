@@ -20,6 +20,9 @@ from urllib.parse import quote
 from ._client import GrafanaAPIError
 from ._api import GrafanaApi
 
+# Fields of the dashboard JSON that Grafana manages.
+MANAGED_FIELDS = ("id", "version")
+
 
 class DashboardAPI(GrafanaApi):
     """API calls for dashboards in the client's active organization."""
@@ -64,6 +67,7 @@ class DashboardAPI(GrafanaApi):
             if hit.get("title") == title
         ]
 
+    # TODO: why is this even here
     @classmethod
     def normalize_folder_uid(cls, folder_uid):
         """The uid of a folder as Grafana reports it, which is "" for the root folder."""
@@ -74,7 +78,7 @@ class DashboardAPI(GrafanaApi):
         Create or update a dashboard in the folder with this uid and return
         Grafana's response.
 
-        existing is the dashboard as it was read, if it exists. Grafana refuses
+        existing is the Dashboard as it was read, if it exists. Grafana refuses
         the save if the dashboard changed since then. message is saved in the
         version history of the dashboard.
         """
@@ -84,8 +88,8 @@ class DashboardAPI(GrafanaApi):
             "overwrite": False,
         }
         if existing:
-            payload["dashboard"]["uid"] = existing["dashboard"]["uid"]
-            payload["dashboard"]["version"] = existing["dashboard"].get("version")
+            payload["dashboard"]["uid"] = existing.uid
+            payload["dashboard"]["version"] = existing.version
         if message:
             payload["message"] = message
         return self.client.request("POST", "/api/dashboards/db", data=payload)
@@ -94,7 +98,7 @@ class DashboardAPI(GrafanaApi):
 class FolderAPI(GrafanaApi):
     """API calls for folders in the client's active organization."""
 
-    GET_BY_UID_PATH = "/api/folders/uid/"
+    GET_BY_UID_PATH = "/api/folders/"
 
     def list(self, parent_uid=None):
         """
@@ -109,7 +113,14 @@ class FolderAPI(GrafanaApi):
     def get_by_uid_or_name(self, folder=None, parent_uid=None):
         """
         Return the uid of the folder named by folder, or ROOT_FOLDER_UID for the root
-        folder.
+        folder. See find.
+        """
+        return self.find(folder, parent_uid)["uid"]
+
+    def find(self, folder=None, parent_uid=None):
+        """
+        Return the folder named by folder. The root folder, for a folder that is
+        None, empty or ROOT_FOLDER_UID, is {"uid": ROOT_FOLDER_UID, "title": "General"}.
 
         folder is the uid or the title of a folder. A uid is tried first. A title
         is looked up among the folders directly under parent_uid, or among the
@@ -119,11 +130,10 @@ class FolderAPI(GrafanaApi):
         this title.
         """
         if folder is None or folder.strip().lower() in ("", self.ROOT_FOLDER_UID):
-            return self.ROOT_FOLDER_UID
-        found = self.get_by_uid(folder, parent_uid) or self.get_by_name(
+            return {"uid": self.ROOT_FOLDER_UID, "title": "General"}
+        return self.get_by_uid(folder, parent_uid) or self.get_by_name(
             folder, parent_uid
         )
-        return found["uid"]
 
     def get_by_uid(self, uid, parent_uid=None):
         """
@@ -170,27 +180,86 @@ class FolderAPI(GrafanaApi):
         return matches[0]
 
 
-def format_dashboard_for_module_output(data):
+class Dashboard:
     """
-    The dashboard as the modules return it.
+    A dashboard as Grafana returns it, from one of two places:
 
-    data is a lookup by uid ({"dashboard": ..., "meta": ...}), which fills in
-    every field, or a search result, which leaves out version, provisioned and
-    model. Which one it is is told from the "dashboard" key.
+    - A lookup by uid, {"dashboard": ..., "meta": ...}, which has every field.
+    - A search result, which keeps its fields at the top level and leaves out
+      version, provisioned and the dashboard JSON.
+
+    Which one it is is told from the "dashboard" key.
     """
-    full = "dashboard" in data
-    # A search result keeps every field at the top level.
-    model = (data.get("dashboard") or {}) if full else data
-    meta = (data.get("meta") or {}) if full else data
-    return {
-        "uid": model.get("uid"),
-        "id": model.get("id"),
-        "title": model.get("title"),
-        "url": meta.get("url"),
-        "version": model.get("version", meta.get("version")) if full else None,
-        "tags": model.get("tags") or [],
-        "folderUid": meta.get("folderUid") or None,
-        "folderTitle": meta.get("folderTitle") or "General",
-        "provisioned": meta.get("provisioned", False) if full else None,
-        "model": model if full else None,
-    }
+
+    def __init__(self, response):
+        self.response = response
+        self.full = "dashboard" in response
+
+    @property
+    def model(self):
+        """The dashboard JSON, or the search result fields."""
+        return (self.response.get("dashboard") or {}) if self.full else self.response
+
+    @property
+    def meta(self):
+        return (self.response.get("meta") or {}) if self.full else self.response
+
+    @property
+    def uid(self):
+        return self.model.get("uid")
+
+    @property
+    def id(self):
+        return self.model.get("id")
+
+    @property
+    def title(self):
+        return self.model.get("title")
+
+    @property
+    def version(self):
+        return self.model.get("version")
+
+    @property
+    def label(self):
+        """How to name the dashboard in messages."""
+        return self.title or f"with uid {self.uid}"
+
+    @property
+    def folder_uid(self):
+        """The uid of the folder the dashboard is in, "" for the root folder."""
+        return self.meta.get("folderUid") or ""
+
+    def matches(self, other):
+        """
+        Whether this dashboard and other have the same dashboard JSON, apart
+        from the fields Grafana manages, and are in the same folder. A save
+        that would change neither is not needed.
+        """
+        return self._comparable() == other._comparable()
+
+    def _comparable(self):
+        model = {k: v for k, v in self.model.items() if k not in MANAGED_FIELDS}
+        return self.folder_uid, model
+
+    def to_dict(self):
+        return self.response
+
+    def to_output(self):
+        """The dashboard as the modules return it."""
+        return {
+            "uid": self.uid,
+            "id": self.id,
+            "title": self.title,
+            "url": self.meta.get("url"),
+            "version": (
+                self.model.get("version", self.meta.get("version"))
+                if self.full
+                else None
+            ),
+            "tags": self.model.get("tags") or [],
+            "folderUid": self.folder_uid or None,
+            "folderTitle": self.meta.get("folderTitle") or "General",
+            "provisioned": self.meta.get("provisioned", False) if self.full else None,
+            "model": self.model if self.full else None,
+        }

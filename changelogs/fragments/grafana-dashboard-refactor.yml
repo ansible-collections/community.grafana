@@ -32,6 +32,13 @@ minor_changes:
     (https://github.com/ansible-collections/community.grafana/pull/448).
   - grafana_dashboard, grafana_dashboard_info, grafana_datasource - add the ``timeout`` option, the number of seconds
     to wait for each request to Grafana (https://github.com/ansible-collections/community.grafana/issues/414).
+  - grafana_dashboard - when ``folder`` is not set, an existing dashboard is no longer moved to the root folder. It
+    stays in the folder it is in, and its folder is not compared, so a dashboard moved in Grafana is not moved back.
+    New dashboards are still created in the root folder. Set ``folder=General`` to keep a dashboard in the root
+    folder.
+  - grafana_dashboard - when ``folder`` is not set and the dashboard has no uid, it is now looked up by its title in
+    every folder instead of only the root folder. The module fails if several dashboards have that title; set
+    ``uid`` or ``folder`` to choose one. This also applies to ``state=absent`` and ``state=export``.
   - grafana role - ``grafana_dashboards`` entries accept the new ``content``, ``inputs``, ``timeout`` and ``title``
     options of the grafana_dashboard module.
 deprecated_features:

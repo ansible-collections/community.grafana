@@ -45,12 +45,12 @@
           - create_check.dashboard.folderUid is none
           - create_check.dashboard.folderTitle == 'General'
           - create_check.diff.before is none
-          - create_check.diff.after.folderUid == ''
-          - create_check.diff.after.dashboard.title == 'test'
-          - create_check.diff.after.dashboard.uid == '9ZlJIhhWk'
-          # Grafana manages id and version, so they are not compared.
-          - "'id' not in create_check.diff.after.dashboard"
-          - "'version' not in create_check.diff.after.dashboard"
+          - create_check.diff.after.folderUid is none
+          - create_check.diff.after.model.title == 'test'
+          - create_check.diff.after.model.uid == '9ZlJIhhWk'
+          # A new dashboard has no id or version until Grafana saves it.
+          - "'id' not in create_check.diff.after.model"
+          - "'version' not in create_check.diff.after.model"
           - create_check_info.dashboards | length == 0
 
           - create is changed
@@ -136,10 +136,10 @@
           - update_check.msg == 'Dashboard test updated'
           - update_check.dashboard.version == 2
           - update_check.dashboard.tags == ['integration']
-          - update_check.diff.before.dashboard.tags == []
-          - update_check.diff.after.dashboard.tags == ['integration']
-          - update_check.diff.before.folderUid == ''
-          - update_check.diff.after.folderUid == ''
+          - update_check.diff.before.model.tags == []
+          - update_check.diff.after.model.tags == ['integration']
+          - update_check.diff.before.folderUid is none
+          - update_check.diff.after.folderUid is none
           - (update_check_info.dashboards.values() | first).version == 1
           - (update_check_info.dashboards.values() | first).tags == []
 
@@ -150,8 +150,8 @@
           - update.dashboard.version == 2
           - update.dashboard.tags == ['integration']
           - update.dashboard.model.tags == ['integration']
-          - update.diff.before.dashboard.tags == []
-          - update.diff.after.dashboard.tags == ['integration']
+          - update.diff.before.model.tags == []
+          - update.diff.after.model.tags == ['integration']
 
           - update_idem is not changed
           - update_idem.msg == 'Dashboard test unchanged'
@@ -193,8 +193,8 @@
         that:
           - rename_check is changed
           - rename_check.msg == 'Dashboard test renamed updated'
-          - rename_check.diff.before.dashboard.title == 'test'
-          - rename_check.diff.after.dashboard.title == 'test renamed'
+          - rename_check.diff.before.model.title == 'test'
+          - rename_check.diff.after.model.title == 'test renamed'
           - (rename_check_info.dashboards.values() | first).title == 'test'
 
           - rename is changed
@@ -248,7 +248,7 @@
           - delete_title_check is changed
           - delete_title_check.msg == 'Dashboard test renamed deleted'
           - delete_title_check.uid == '9ZlJIhhWk'
-          - delete_title_check.diff.before.dashboard.title == 'test renamed'
+          - delete_title_check.diff.before.model.title == 'test renamed'
           - delete_title_check.diff.after is none
           - delete_title_check_info.dashboards | length == 1
 

@@ -90,8 +90,8 @@
           - export_check is changed
           - export_check.uid == export_source.uid
           - export_check.msg == 'Dashboard test exported to ' ~ export_path
-          - export_check.diff.before == ''
-          - export_check.diff.after_header == export_path
+          # Export has no diff, even in diff mode.
+          - export_check.diff is not defined
           - not export_check_file.stat.exists
 
           - export is changed
@@ -162,8 +162,7 @@
         that:
           - export_change is changed
           - export_changed_check is changed
-          - "export_changed_check.diff.before is search('\"title\": \"test\"')"
-          - "export_changed_check.diff.after is search('\"title\": \"test exported\"')"
+          - export_changed_check.diff is not defined
           - exported_after_check.dashboard.title == 'test'
           - export_changed is changed
           - export_changed.msg == 'Dashboard test exported exported to ' ~ export_path

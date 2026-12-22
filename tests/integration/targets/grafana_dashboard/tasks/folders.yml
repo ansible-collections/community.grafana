@@ -1,6 +1,7 @@
 ---
 # Folders: find them by uid or title, use subfolders, move dashboards between
-# folders, and find dashboards by title within a folder.
+# folders, leave them where they are without the folder option, and find
+# dashboards by title within a folder or in every folder.
 #
 # dashboard-test-parent (uid dt-parent)
 #   dashboard-test-sub (uid dt-sub)
@@ -143,6 +144,16 @@
       check_mode: true
       community.grafana.grafana_dashboard: *move_sub_args
 
+    - name: Leave dashboard in its folder without the folder option - check mode
+      register: no_folder_check
+      check_mode: true
+      community.grafana.grafana_dashboard: &no_folder_args
+        content: *folder_dashboard
+
+    - name: Leave dashboard in its folder without the folder option
+      register: no_folder
+      community.grafana.grafana_dashboard: *no_folder_args
+
     - name: Use the subfolder title without its parent
       register: move_sub_no_parent
       check_mode: true
@@ -158,7 +169,8 @@
           - move_sub_check.msg == 'Dashboard folder dashboard updated'
           - move_sub_check.diff.before.folderUid == 'dt-other'
           - move_sub_check.diff.after.folderUid == 'dt-sub'
-          - move_sub_check.diff.before.dashboard == move_sub_check.diff.after.dashboard
+          # Only the folder and the version change.
+          - "move_sub_check.diff.before.model | combine({'version': none}) == move_sub_check.diff.after.model | combine({'version': none})"
           - (move_sub_check_info.dashboards.values() | first).folderUid == 'dt-other'
 
           - move_sub is changed
@@ -168,6 +180,11 @@
 
           - move_sub_idem is not changed
           - move_sub_idem_check is not changed
+
+          # Without the folder option, the dashboard stays in its folder.
+          - no_folder_check is not changed
+          - no_folder is not changed
+          - no_folder.dashboard.folderUid == 'dt-sub'
 
           # Without parent_folder, the title is looked up among top level folders.
           - move_sub_no_parent is changed
@@ -207,7 +224,7 @@
         that:
           - move_general_check is changed
           - move_general_check.diff.before.folderUid == 'dt-sub'
-          - move_general_check.diff.after.folderUid == ''
+          - move_general_check.diff.after.folderUid is none
           - (move_general_check_info.dashboards.values() | first).folderUid == 'dt-sub'
 
           - move_general is changed
@@ -223,7 +240,8 @@
         uid_to_delete: folder-dashboard
 
     ###########################################################################
-    # Dashboards without a uid are found by title in their folder only
+    # Dashboards without a uid are found by title in the folder, or in every
+    # folder without the folder option
     ###########################################################################
     - name: Create dashboard without uid in a subfolder - check mode
       register: title_sub_check
@@ -248,18 +266,41 @@
       check_mode: true
       community.grafana.grafana_dashboard: *title_sub_args
 
+    - name: Find dashboard without uid by title in every folder
+      register: title_any
+      community.grafana.grafana_dashboard:
+        content:
+          title: same title
+          panels: []
+
     - name: Create dashboard with the same title in the General folder
       register: title_general
       community.grafana.grafana_dashboard: &title_general_args
         content:
           title: same title
           panels: []
+        folder: General
 
     - name: Create dashboard with the same title in the General folder - idempotency
       register: title_general_idem
       community.grafana.grafana_dashboard: *title_general_args
 
-    - name: Check dashboards without uid are found by title in their folder
+    - name: Find dashboard without uid by title in every folder, with two matches
+      register: title_any_several
+      ignore_errors: true
+      community.grafana.grafana_dashboard:
+        content:
+          title: same title
+          panels: []
+
+    - name: Delete dashboard by title in every folder, with two matches
+      register: title_any_delete_several
+      ignore_errors: true
+      community.grafana.grafana_dashboard:
+        state: absent
+        title: same title
+
+    - name: Check dashboards without uid are found by title
       ansible.builtin.assert:
         that:
           - title_sub_check is changed
@@ -268,6 +309,16 @@
           - title_sub_idem is not changed
           - title_sub_idem.uid == title_sub.uid
           - title_sub_idem_check is not changed
+
+          - title_any is not changed
+          - title_any.uid == title_sub.uid
+          - title_any.dashboard.folderUid == 'dt-sub'
+
+          - title_any_several is failed
+          - title_any_several.msg is search("Several dashboards are titled 'same title' in different folders")
+          - title_any_several.uids | sort == [title_general.uid, title_sub.uid] | sort
+          - title_any_delete_several is failed
+          - title_any_delete_several.msg is search("Several dashboards are titled 'same title' in different folders")
 
           - title_general is changed
           - title_general.msg == 'Dashboard same title created'
