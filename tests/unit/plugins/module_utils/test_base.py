@@ -115,3 +115,19 @@ def test_grafana_module_base():
 
     assert base_module.module is module
     assert base_module.params is module.params
+
+
+@pytest.mark.parametrize(
+    "current, desired, expected",
+    [
+        (None, None, False),
+        (None, {"name": "a"}, True),
+        ({"name": "a"}, None, True),
+        ({"name": "a"}, {"name": "a"}, False),
+        ({"name": "a"}, {"name": "b"}, True),
+    ],
+)
+def test_compare_states(current, desired, expected):
+    changed, diff = base.GrafanaModuleBase.compare_states(current, desired)
+    assert changed is expected
+    assert diff == {"before": current, "after": desired}

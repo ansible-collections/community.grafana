@@ -71,3 +71,19 @@ class GrafanaModuleBase:
     def __init__(self, module):
         self.module = module
         self.params = module.params
+
+    @staticmethod
+    def compare_states(current, desired):
+        """Compare normalized resource states and build an Ansible diff.
+
+        Callers must remove sensitive values before exposing the diff.
+        The diff refers to the supplied states without copying them.
+
+        Args:
+            current (dict or None): The current resource, or None if absent.
+            desired (dict or None): The target resource, or None for deletion.
+
+        Returns:
+            tuple: A change flag and a dictionary with before and after states.
+        """
+        return current != desired, {"before": current, "after": desired}
