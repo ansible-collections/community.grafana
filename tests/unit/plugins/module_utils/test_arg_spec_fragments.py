@@ -6,10 +6,12 @@ import pytest
 import yaml
 
 from ansible_collections.community.grafana.plugins.doc_fragments import (
+    folder_resource,
     org_resource,
     rest_api_client,
 )
 from ansible_collections.community.grafana.plugins.module_utils._arg_spec_fragments import (
+    FolderResource,
     OrgResource,
     RestApiClient,
 )
@@ -25,6 +27,7 @@ def test_rest_api_client_spec():
     assert spec["grafana_api_key"]["no_log"] is True
     assert spec["validate_certs"]["default"] is True
     assert spec["use_proxy"]["default"] is True
+    assert spec["timeout"] == {"type": "int", "default": 10}
 
 
 def test_rest_api_client_constraints():
@@ -40,6 +43,13 @@ def test_org_resource():
     assert OrgResource.mutually_exclusive() == [["org_id", "org_name"]]
 
 
+def test_folder_resource():
+    assert FolderResource.argument_spec() == {
+        "folder": {"type": "str"},
+        "parent_folder": {"type": "str"},
+    }
+
+
 def test_argument_spec_is_a_new_dict():
     spec = RestApiClient.argument_spec()
     spec["url"]["required"] = False
@@ -52,6 +62,7 @@ def test_argument_spec_is_a_new_dict():
     [
         pytest.param(RestApiClient, rest_api_client, id="rest_api_client"),
         pytest.param(OrgResource, org_resource, id="org_resource"),
+        pytest.param(FolderResource, folder_resource, id="folder_resource"),
     ],
 )
 def test_spec_matches_doc_fragment(spec_class, fragment):

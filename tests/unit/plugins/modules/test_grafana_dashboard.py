@@ -8,658 +8,621 @@ import pytest
 
 from ansible_collections.community.grafana.plugins.modules import grafana_dashboard
 
-from ...common.grafana_mocks import FakeGrafana, GRAFANA_URL, grafana_args
+from ...common.grafana_mocks import (
+    GRAFANA_URL,
+    FakeGrafana,
+    MockResponse,
+    auth_header,
+    grafana_args,
+)
 from ...common.utils import ModuleTestCase, run_module
 
-DASHBOARD = {"uid": "dash1", "title": "My Dashboard", "panels": [], "version": 0}
-EXISTING = {
-    "meta": {"folderId": 0, "slug": "my-dashboard"},
-    "dashboard": dict(DASHBOARD, id=12, version=3),
-}
+MODEL = {"uid": "dash1", "title": "My Dashboard", "panels": []}
 SAVE_PATH = "/api/dashboards/db"
 DASH_PATH = "/api/dashboards/uid/dash1"
+SEARCH_PATH = "/api/search?type=dash-db&query=My+Dashboard&limit=5000&page=1"
+OPS = {"uid": "ops", "title": "Ops"}
 
 
-def fake_grafana(version="11.0.0", org_id=1):
-    """Grafana with the organization switch and version lookup routed."""
-    api = FakeGrafana()
-    api.route("POST", "/api/user/using/%s" % org_id)
-    api.route("GET", "/api/frontend/settings", {"buildInfo": {"version": version}})
-    return api
+def current_dashboard(folder=None, **model):
+    """What Grafana returns for a dashboard created from MODEL."""
+    folder = folder or {"uid": "", "title": "General"}
+    return {
+        "dashboard": dict(dict(MODEL, id=12, version=3), **model),
+        "meta": {
+            "url": "/d/dash1/my-dashboard",
+            "folderUid": folder["uid"],
+            "folderTitle": folder["title"],
+            "provisioned": False,
+        },
+    }
+
+
+def without(model, *keys):
+    return {k: v for k, v in model.items() if k not in keys}
 
 
 @pytest.fixture
-def dashboard_file(tmp_path):
-    """Write a dashboard JSON file and return its path."""
-
-    def _write(content=None):
-        path = tmp_path / "dashboard.json"
-        path.write_text(json.dumps(DASHBOARD if content is None else content))
-        return str(path)
-
-    return _write
+def api(mocker):
+    return FakeGrafana().patch_client(mocker)
 
 
 @pytest.fixture
-def patch_fetch_url(mocker):
-    def _patch(api):
-        return mocker.patch.object(grafana_dashboard, "fetch_url", side_effect=api)
+def open_url(mocker):
+    """The download of dashboard JSON, which returns MODEL."""
+    return mocker.patch.object(
+        grafana_dashboard, "open_url", return_value=MockResponse(json.dumps(MODEL))
+    )
 
-    return _patch
+
+def route_create(api, uid="dash1", **model):
+    """Route the lookup, save and second lookup of a new dashboard."""
+    path = "/api/dashboards/uid/%s" % uid
+    api.route("GET", path, status=404)
+    api.route("POST", SAVE_PATH, {"uid": uid})
+    api.route("GET", path, current_dashboard(uid=uid, version=1, **model))
 
 
-class TestGrafanaDashboardArguments(ModuleTestCase):
-    def test_export_requires_path(self):
-        result = run_module(
-            grafana_dashboard.main,
-            grafana_args(state="export", uid="dash1"),
-            expect_success=False,
-        )
-        assert (
-            result["msg"]
-            == "state is export but all of the following are missing: path"
-        )
-
+class TestArguments(ModuleTestCase):
     @pytest.mark.parametrize(
-        "module_params, exclusive",
+        "args, message",
         [
-            pytest.param({"uid": "a", "slug": "a"}, "uid|slug", id="uid_slug"),
             pytest.param(
-                {"path": "/tmp/d.json", "dashboard_id": "1"},
-                "path|dashboard_id",
-                id="path_dashboard_id",
+                {"uid": "a"},
+                "state is present but any of the following are missing: "
+                "path, content, dashboard_id",
+                id="present-source",
             ),
             pytest.param(
-                {"org_id": 2, "org_name": "Main Org."},
-                "org_id|org_name",
-                id="org_id_org_name",
+                {"state": "absent"},
+                "state is absent but any of the following are missing: uid, title",
+                id="absent-uid-or-title",
+            ),
+            pytest.param(
+                {"state": "export", "uid": "a"},
+                "state is export but all of the following are missing: path",
+                id="export-path",
+            ),
+            pytest.param(
+                {"state": "export", "path": "/tmp/x"},
+                "state is export but any of the following are missing: uid, title",
+                id="export-uid-or-title",
+            ),
+            pytest.param(
+                {"path": "/tmp/x", "content": {}, "dashboard_id": "1"},
+                "parameters are mutually exclusive: path|content|dashboard_id",
+                id="sources",
+            ),
+            pytest.param(
+                {"content": {}, "org_id": 2, "org_name": "A"},
+                "parameters are mutually exclusive: org_id|org_name",
+                id="org",
+            ),
+            pytest.param(
+                {"content": MODEL, "timeout": 0},
+                "timeout must be at least 1 second, not 0",
+                id="timeout",
             ),
         ],
     )
-    def test_mutually_exclusive(self, module_params, exclusive):
+    def test_invalid_options(self, api, args, message):
+        result = run_module(
+            grafana_dashboard.main, grafana_args(**args), expect_success=False
+        )
+
+        assert result["msg"] == message
+        assert api.calls() == []
+
+
+class TestSource(ModuleTestCase):
+    """Where the dashboard JSON comes from, and the checks on it."""
+
+    def saved(self, api, **args):
+        """Create the dashboard, and return the dashboard JSON that was sent."""
+        result = run_module(grafana_dashboard.main, grafana_args(**args))
+        assert result["changed"] is True
+        return api.sent("POST", SAVE_PATH)[0].body["dashboard"]
+
+    def fail(self, **args):
+        return run_module(
+            grafana_dashboard.main, grafana_args(**args), expect_success=False
+        )
+
+    @pytest.mark.parametrize("content", [MODEL, json.dumps(MODEL)], ids=["dict", "str"])
+    def test_content(self, api, content):
+        route_create(api)
+
+        assert self.saved(api, content=content) == MODEL
+
+    def test_file(self, api, tmp_path):
+        path = tmp_path / "dashboard.json"
+        path.write_text(json.dumps(dict(MODEL, title="Café")), encoding="utf-8")
+        route_create(api)
+
+        assert self.saved(api, path=str(path))["title"] == "Café"
+
+    def test_url_without_credentials(self, api, open_url):
+        route_create(api)
+        url = "https://example.com/dashboard.json"
+
+        saved = self.saved(
+            api, path=url, validate_certs=False, use_proxy=False, timeout=30
+        )
+
+        assert saved == MODEL
+        # Exactly these arguments, so no Grafana credentials.
+        open_url.assert_called_once_with(
+            url, method="GET", validate_certs=False, use_proxy=False, timeout=30
+        )
+
+    @pytest.mark.parametrize(
+        "args, revision", [({}, 1), ({"dashboard_revision": "37"}, 37)]
+    )
+    def test_grafana_com(self, api, open_url, args, revision):
+        route_create(api)
+
+        assert self.saved(api, dashboard_id="1860", **args) == MODEL
+        assert open_url.call_args.args == (
+            "https://grafana.com/api/dashboards/1860/revisions/%d/download" % revision,
+        )
+
+    @pytest.mark.parametrize(
+        "content",
+        [
+            pytest.param(
+                {"dashboard": dict(MODEL, id=5, version=8), "meta": {"slug": "x"}},
+                id="api-export",
+            ),
+            pytest.param(dict(MODEL, id=5, version=8), id="managed-fields"),
+            pytest.param(
+                {
+                    "apiVersion": "dashboard.grafana.app/v1beta1",
+                    "kind": "Dashboard",
+                    "metadata": {"name": "dash1"},
+                    "spec": without(MODEL, "uid"),
+                },
+                id="resource",
+            ),
+            pytest.param(
+                {
+                    "apiVersion": "dashboard.grafana.app/v0alpha1",
+                    "metadata": {"name": "other"},
+                    "spec": MODEL,
+                },
+                id="resource-with-uid",
+            ),
+        ],
+    )
+    def test_formats(self, api, content):
+        route_create(api)
+
+        assert self.saved(api, content=content) == MODEL
+
+    def test_uid_and_title_options_win(self, api):
+        route_create(api, uid="custom")
+
+        saved = self.saved(api, content=MODEL, uid="custom", title="Renamed")
+
+        assert saved == dict(MODEL, uid="custom", title="Renamed")
+
+    def test_file_missing(self, api, tmp_path):
+        path = str(tmp_path / "missing.json")
+
+        result = self.fail(path=path)
+
+        assert result["msg"].startswith("Unable to read the dashboard file " + path)
+
+    def test_download_fails(self, api, open_url):
+        open_url.side_effect = OSError("no route to host")
+
+        assert self.fail(path="http://example.com/d.json")["msg"] == (
+            "Unable to download the dashboard from http://example.com/d.json: "
+            "no route to host"
+        )
+
+    def test_download_is_not_json(self, api, open_url):
+        open_url.return_value = MockResponse("<html>")
+
+        assert self.fail(path="http://example.com/d.json")["msg"].startswith(
+            "The dashboard from http://example.com/d.json is not valid JSON: "
+        )
+
+    @pytest.mark.parametrize(
+        "content, message",
+        [
+            ("{nope", "The dashboard from the content option is not valid JSON"),
+            ("[1]", "The dashboard JSON must be an object, not a list."),
+            ({"uid": "a"}, "The dashboard JSON has no title."),
+            ({"title": "  "}, "The dashboard JSON has no title."),
+            ({"uid": 83, "title": "A"}, "has a uid that is not a string: 83."),
+            (
+                {"apiVersion": "dashboard.grafana.app/v2", "spec": {"title": "A"}},
+                "apiVersion dashboard.grafana.app/v2, which this module does not",
+            ),
+            (
+                {"apiVersion": "dashboard.grafana.app/v1", "kind": "Dashboard"},
+                "apiVersion dashboard.grafana.app/v1, which this module does not",
+            ),
+        ],
+    )
+    def test_invalid_json(self, api, content, message):
+        assert message in self.fail(content=content)["msg"]
+        assert api.calls() == []
+
+    @pytest.mark.xfail(
+        strict=True,
+        raises=UnicodeDecodeError,
+        reason="a file that is not UTF-8 crashes the module",
+    )
+    def test_file_is_not_utf8(self, api, tmp_path):
+        path = tmp_path / "dashboard.json"
+        path.write_bytes(b'{"title": "caf\xe9"}')
+
+        assert str(path) in self.fail(path=str(path))["msg"]
+
+    @pytest.mark.xfail(
+        strict=True,
+        raises=AttributeError,
+        reason="an empty dashboard_id passes required_if, then crashes the module",
+    )
+    def test_empty_dashboard_id(self, api):
+        assert "dashboard_id" in self.fail(dashboard_id="")["msg"]
+
+
+class TestInputs(ModuleTestCase):
+    """The inputs option, checked through the result of a check mode create."""
+
+    def model(self, api, model, **args):
+        api.route("GET", DASH_PATH, status=404)
         result = run_module(
             grafana_dashboard.main,
-            grafana_args(**module_params),
+            grafana_args(
+                content=dict(MODEL, **model), _ansible_check_mode=True, **args
+            ),
+        )
+        return result["dashboard"]["model"]
+
+    def test_not_set_keeps_placeholders(self, api):
+        model = {"__inputs": [{"name": "DS"}], "ds": "${DS}"}
+
+        assert self.model(api, model) == dict(MODEL, **model)
+
+    def test_replaced_everywhere(self, api):
+        model = self.model(
+            api,
+            {
+                "__inputs": [{"name": "DS"}, {"name": "HOST", "value": "web1"}],
+                "panels": [{"ds": {"uid": "${DS}"}, "expr": "up{h='${HOST}'}/${DS}"}],
+                "other": "${UNKNOWN} $DS",
+            },
+            inputs={"DS": 'a"b\\c'},
+        )
+
+        assert model == dict(
+            MODEL,
+            panels=[{"ds": {"uid": 'a"b\\c'}, "expr": "up{h='web1'}/a\"b\\c"}],
+            other="${UNKNOWN} $DS",
+        )
+
+    def test_given_value_replaces_default(self, api):
+        model = self.model(
+            api,
+            {"__inputs": [{"name": "HOST", "value": "web1"}], "h": "${HOST}"},
+            inputs={"HOST": "web2"},
+        )
+
+        assert model["h"] == "web2"
+
+    def test_empty_inputs_use_defaults(self, api):
+        model = self.model(
+            api,
+            {"__inputs": [{"name": "HOST", "value": ""}, {}], "h": "<${HOST}>"},
+            inputs={},
+        )
+
+        assert model == dict(MODEL, h="<>")
+
+    def test_undeclared_input_warns(self, api, mocker):
+        warn = mocker.patch.object(grafana_dashboard.AnsibleModule, "warn")
+
+        model = self.model(api, {"h": "${HOST}"}, inputs={"HOST": "web1"})
+
+        assert model["h"] == "web1"
+        warn.assert_called_once()
+        assert warn.call_args.args[0].endswith("where they appear: HOST")
+
+    def test_missing_value_fails(self, api):
+        content = dict(MODEL, __inputs=[{"name": "B"}, {"name": "A"}, {"name": "C"}])
+
+        result = run_module(
+            grafana_dashboard.main,
+            grafana_args(content=content, inputs={"C": "x"}),
             expect_success=False,
         )
-        assert result["msg"] == "parameters are mutually exclusive: " + exclusive
+
+        assert result["msg"] == (
+            "The dashboard declares inputs that have no value: A, B. "
+            "Set them in the inputs option."
+        )
+
+    @pytest.mark.xfail(
+        strict=True,
+        raises=AssertionError,
+        reason="inputs are replaced one after the other, also in replaced values",
+    )
+    def test_value_that_looks_like_a_placeholder(self, api):
+        model = self.model(
+            api,
+            {"__inputs": [{"name": "A"}, {"name": "B"}], "a": "${A}"},
+            inputs={"A": "${B}", "B": "b"},
+        )
+
+        assert model["a"] == "${B}"
 
 
-class TestGrafanaDashboardPresent(ModuleTestCase):
-    def test_create_dashboard(self, patch_fetch_url, dashboard_file):
-        api = fake_grafana()
-        api.route("GET", DASH_PATH, status=404)
-        api.route("POST", SAVE_PATH, {"uid": "dash1", "status": "success"})
-        patch_fetch_url(api)
+class TestPresent(ModuleTestCase):
+    def test_create(self, api):
+        route_create(api)
 
-        result = run_module(grafana_dashboard.main, grafana_args(path=dashboard_file()))
+        result = run_module(grafana_dashboard.main, grafana_args(content=MODEL))
 
-        assert result == {
-            "changed": True,
-            "failed": False,
-            "msg": "Dashboard My Dashboard created",
-            "uid": "dash1",
+        assert result["changed"] is True
+        assert result["msg"] == "Dashboard My Dashboard created"
+        assert result["uid"] == "dash1"
+        assert result["dashboard"]["id"] == 12
+        assert result["dashboard"]["version"] == 1
+        assert result["diff"]["before"] is None
+        assert result["diff"]["after"]["model"] == MODEL
+        assert api.calls() == [
+            ("GET", DASH_PATH),
+            ("POST", SAVE_PATH),
+            ("GET", DASH_PATH),
+        ]
+        assert api.sent("POST", SAVE_PATH)[0].body == {
+            "dashboard": MODEL,
+            "folderUid": "",
+            "overwrite": False,
         }
-        save = api.sent("POST", SAVE_PATH)[0]
-        assert save.body == {"dashboard": DASHBOARD, "folderId": 0}
-        # Basic auth: fetch_url adds the Authorization header (force_basic_auth).
-        assert save.headers == {"content-type": "application/json; charset=utf8"}
 
-    def test_create_removes_dashboard_id(self, patch_fetch_url, dashboard_file):
-        api = fake_grafana()
-        api.route("GET", DASH_PATH, status=404)
+    def test_create_without_uid(self, api):
+        api.route("GET", SEARCH_PATH, [{"uid": "x", "title": "My Dashboard 2"}])
         api.route("POST", SAVE_PATH, {"uid": "dash1"})
-        patch_fetch_url(api)
-        path = dashboard_file({"dashboard": dict(DASHBOARD, id=12), "overwrite": True})
+        api.route("GET", DASH_PATH, current_dashboard())
+        model = without(MODEL, "uid")
 
-        run_module(grafana_dashboard.main, grafana_args(path=path))
+        result = run_module(grafana_dashboard.main, grafana_args(content=model))
 
-        save = api.sent("POST", SAVE_PATH)[0]
-        assert "id" not in save.body["dashboard"]
-        assert save.body["overwrite"] is True
+        assert result["changed"] is True
+        assert result["uid"] == "dash1"
+        assert api.sent("POST", SAVE_PATH)[0].body["dashboard"] == model
 
-    def test_create_with_uid_parameter(self, patch_fetch_url, dashboard_file):
-        api = fake_grafana()
-        api.route("GET", "/api/dashboards/uid/custom", status=404)
-        api.route("POST", SAVE_PATH, {"uid": "custom"})
-        patch_fetch_url(api)
+    def test_create_in_folder(self, api):
+        api.route("GET", "/api/folders/ops", OPS)
+        route_create(api)
 
-        result = run_module(
-            grafana_dashboard.main, grafana_args(path=dashboard_file(), uid="custom")
-        )
+        run_module(grafana_dashboard.main, grafana_args(content=MODEL, folder="ops"))
 
-        assert result["uid"] == "custom"
-        assert api.sent("POST", SAVE_PATH)[0].body["dashboard"]["uid"] == "custom"
+        assert api.sent("POST", SAVE_PATH)[0].body["folderUid"] == "ops"
 
-    def test_create_in_folder(self, patch_fetch_url, dashboard_file):
-        api = fake_grafana()
-        api.route(
-            "GET",
-            "/api/folders",
-            [
-                {"id": 3, "uid": "f1", "title": "Other"},
-                {"id": 7, "uid": "f2", "title": "Ops"},
-            ],
-        )
-        api.route("GET", DASH_PATH, status=404)
-        api.route("POST", SAVE_PATH, {"uid": "dash1"})
-        patch_fetch_url(api)
-
-        run_module(
-            grafana_dashboard.main, grafana_args(path=dashboard_file(), folder="Ops")
-        )
-
-        assert api.sent("POST", SAVE_PATH)[0].body["folderId"] == 7
-
-    def test_create_in_subfolder(self, patch_fetch_url, dashboard_file):
-        api = fake_grafana()
-        api.route(
-            "GET",
-            "/api/folders?parentUid=parent",
-            [{"id": 9, "uid": "sub", "title": "Sub"}],
-        )
-        api.route("GET", DASH_PATH, status=404)
-        api.route("POST", SAVE_PATH, {"uid": "dash1"})
-        patch_fetch_url(api)
+    def test_create_in_subfolder_by_title(self, api):
+        api.route("GET", "/api/folders/Ops", status=404)
+        api.route("GET", "/api/folders?parentUid=top&limit=1000&page=1", [OPS])
+        route_create(api)
 
         run_module(
             grafana_dashboard.main,
-            grafana_args(path=dashboard_file(), folder="sub", parent_folder="parent"),
+            grafana_args(content=MODEL, folder="Ops", parent_folder="top"),
         )
 
-        assert api.sent("POST", SAVE_PATH)[0].body["folderId"] == 9
+        assert api.sent("POST", SAVE_PATH)[0].body["folderUid"] == "ops"
 
-    def test_create_found_by_title(self, patch_fetch_url, dashboard_file):
-        """Without a uid, the dashboard is looked up by title."""
-        api = fake_grafana()
-        api.route(
-            "GET",
-            "/api/search?folderIds=0&query=My+Dashboard&type=dash-db",
-            [{"uid": "other", "title": "Other"}],
+    def test_folder_missing_fails(self, api):
+        api.route("GET", "/api/folders/Ops", status=404)
+        api.route("GET", "/api/folders?limit=1000&page=1", [])
+
+        result = run_module(
+            grafana_dashboard.main,
+            grafana_args(content=MODEL, folder="Ops"),
+            expect_success=False,
         )
-        api.route("POST", SAVE_PATH, {"uid": "generated"})
-        patch_fetch_url(api)
-        path = dashboard_file({"title": "My Dashboard", "panels": []})
 
-        result = run_module(grafana_dashboard.main, grafana_args(path=path))
+        assert result["msg"] == "Dashboard folder 'Ops' does not exist"
+
+    def test_create_check_mode(self, api):
+        api.route("GET", SEARCH_PATH, [])
+
+        result = run_module(
+            grafana_dashboard.main,
+            grafana_args(content=without(MODEL, "uid"), _ansible_check_mode=True),
+        )
 
         assert result["changed"] is True
-        assert result["uid"] == "generated"
+        assert result["uid"] is None
+        assert result["dashboard"]["title"] == "My Dashboard"
+        assert result["dashboard"]["folderTitle"] == "General"
+        assert api.calls() == [("GET", SEARCH_PATH)]
 
-    def test_update_found_by_title(self, patch_fetch_url, dashboard_file):
-        api = fake_grafana()
-        api.route(
-            "GET",
-            "/api/search?folderIds=0&query=My+Dashboard&type=dash-db",
-            [{"uid": "dash1", "title": "My Dashboard"}],
+    @pytest.mark.parametrize("args", [{}, {"folder": "General"}, {"folder": ""}])
+    def test_unchanged(self, api, args):
+        api.route("GET", DASH_PATH, current_dashboard())
+
+        result = run_module(grafana_dashboard.main, grafana_args(content=MODEL, **args))
+
+        assert result["changed"] is False
+        assert result["msg"] == "Dashboard My Dashboard unchanged"
+        assert result["uid"] == "dash1"
+        assert result["dashboard"]["version"] == 3
+        assert "diff" not in result
+        assert api.calls() == [("GET", DASH_PATH)]
+
+    def test_unchanged_found_by_title(self, api):
+        api.route("GET", SEARCH_PATH, [{"uid": "dash1", "title": "My Dashboard"}])
+        api.route("GET", DASH_PATH, current_dashboard())
+
+        result = run_module(
+            grafana_dashboard.main, grafana_args(content=without(MODEL, "uid"))
         )
-        api.route("GET", DASH_PATH, EXISTING)
-        api.route("POST", SAVE_PATH, {"uid": "dash1"})
-        patch_fetch_url(api)
-        path = dashboard_file({"title": "My Dashboard", "panels": []})
 
-        result = run_module(grafana_dashboard.main, grafana_args(path=path))
+        assert result["changed"] is False
+        assert result["uid"] == "dash1"
+
+    @pytest.mark.xfail(
+        strict=True,
+        raises=AssertionError,
+        reason="an empty uid in the dashboard JSON is compared with the real uid",
+    )
+    @pytest.mark.parametrize("uid", [None, ""])
+    def test_unchanged_with_an_empty_uid(self, api, uid):
+        api.route("GET", SEARCH_PATH, [{"uid": "dash1", "title": "My Dashboard"}])
+        api.route("GET", DASH_PATH, current_dashboard())
+
+        result = run_module(
+            grafana_dashboard.main,
+            grafana_args(content=dict(MODEL, uid=uid), _ansible_check_mode=True),
+        )
+
+        assert result["changed"] is False
+        assert result["uid"] == "dash1"
+
+    def test_update(self, api):
+        api.route("GET", DASH_PATH, current_dashboard(OPS, title="Old"))
+        api.route("POST", SAVE_PATH, {"uid": "dash1"})
+        api.route("GET", DASH_PATH, current_dashboard(OPS, version=4))
+
+        result = run_module(
+            grafana_dashboard.main,
+            grafana_args(content=MODEL, commit_message="Rename it"),
+        )
 
         assert result["changed"] is True
         assert result["msg"] == "Dashboard My Dashboard updated"
+        assert result["dashboard"]["version"] == 4
+        assert result["diff"]["before"]["title"] == "Old"
+        assert result["diff"]["after"]["title"] == "My Dashboard"
+        body = api.sent("POST", SAVE_PATH)[0].body
+        # The version that was read, so that Grafana can detect a conflict.
+        assert body["dashboard"] == dict(MODEL, id=12, version=3)
+        # Without the folder option, the dashboard stays where it is.
+        assert body["folderUid"] == "ops"
+        assert body["overwrite"] is False
+        assert body["message"] == "Rename it"
 
-    def test_search_fails(self, patch_fetch_url, dashboard_file):
-        api = fake_grafana()
-        api.route(
-            "GET",
-            "/api/search?folderIds=0&query=My+Dashboard&type=dash-db",
-            status=500,
-        )
-        patch_fetch_url(api)
-        path = dashboard_file({"title": "My Dashboard"})
+    @pytest.mark.parametrize(
+        "current, folder, sent",
+        [
+            pytest.param(None, "ops", "ops", id="to-folder"),
+            pytest.param(OPS, "General", "", id="to-root"),
+        ],
+    )
+    def test_move(self, api, current, folder, sent):
+        api.route("GET", "/api/folders/ops", OPS)
+        api.route("GET", DASH_PATH, current_dashboard(current))
+        api.route("POST", SAVE_PATH, {"uid": "dash1"})
 
         result = run_module(
-            grafana_dashboard.main, grafana_args(path=path), expect_success=False
+            grafana_dashboard.main, grafana_args(content=MODEL, folder=folder)
         )
 
-        assert result["msg"].startswith(
-            "error : Unable to search dashboard My Dashboard"
-        )
+        assert result["changed"] is True
+        assert api.sent("POST", SAVE_PATH)[0].body["folderUid"] == sent
 
-    def test_dashboard_unchanged(self, patch_fetch_url, dashboard_file):
-        api = fake_grafana()
-        api.route("GET", DASH_PATH, EXISTING)
-        patch_fetch_url(api)
-
-        result = run_module(grafana_dashboard.main, grafana_args(path=dashboard_file()))
-
-        assert result == {
-            "changed": False,
-            "failed": False,
-            "msg": "Dashboard My Dashboard unchanged.",
-            "uid": "dash1",
-        }
-        assert not api.sent("POST", SAVE_PATH)
-
-    def test_update_dashboard(self, patch_fetch_url, dashboard_file):
-        api = fake_grafana()
-        api.route("GET", DASH_PATH, EXISTING)
-        api.route("POST", SAVE_PATH, {"uid": "dash1", "status": "success"})
-        patch_fetch_url(api)
-        changed = dict(DASHBOARD, panels=[{"id": 1}])
+    def test_update_check_mode(self, api):
+        api.route("GET", DASH_PATH, current_dashboard(title="Old"))
 
         result = run_module(
             grafana_dashboard.main,
-            grafana_args(
-                path=dashboard_file(changed),
-                overwrite=True,
-                commit_message="Add a panel",
-            ),
+            grafana_args(content=MODEL, _ansible_check_mode=True),
         )
 
-        assert result == {
-            "changed": True,
-            "failed": False,
-            "msg": "Dashboard My Dashboard updated",
-            "uid": "dash1",
-        }
-        save = api.sent("POST", SAVE_PATH)[0].body
-        assert save["overwrite"] is True
-        assert save["message"] == "Add a panel"
-        assert save["dashboard"]["panels"] == [{"id": 1}]
+        assert result["changed"] is True
+        assert result["dashboard"]["title"] == "My Dashboard"
+        assert result["dashboard"]["version"] == 4
+        assert api.calls() == [("GET", DASH_PATH)]
 
-    def test_update_fails(self, patch_fetch_url, dashboard_file):
-        api = fake_grafana()
-        api.route("GET", DASH_PATH, EXISTING)
-        api.route(
-            "POST",
-            SAVE_PATH,
-            status=412,
-            info={"body": json.dumps({"message": "version-mismatch"})},
-        )
-        patch_fetch_url(api)
+    def test_title_is_ambiguous(self, api):
+        hits = [{"uid": uid, "title": "My Dashboard"} for uid in ("a", "b")]
+        api.route("GET", SEARCH_PATH, hits)
 
         result = run_module(
             grafana_dashboard.main,
-            grafana_args(path=dashboard_file(dict(DASHBOARD, panels=[{"id": 1}]))),
+            grafana_args(content=without(MODEL, "uid")),
             expect_success=False,
         )
 
         assert result["msg"] == (
-            "error : Unable to update the dashboard dash1 : version-mismatch (HTTP: 412)"
+            "Several dashboards are titled 'My Dashboard'. "
+            "Set the uid option, or the folder option, to choose one."
         )
+        assert result["uids"] == ["a", "b"]
 
-    def test_create_fails(self, patch_fetch_url, dashboard_file):
-        api = fake_grafana()
-        api.route("GET", DASH_PATH, status=404)
-        api.route("POST", SAVE_PATH, status=400)
-        patch_fetch_url(api)
+    def test_title_is_ambiguous_in_folder(self, api):
+        hits = [{"uid": uid, "title": "My Dashboard"} for uid in ("a", "b")]
+        api.route("GET", "/api/folders/ops", OPS)
+        api.route("GET", SEARCH_PATH.replace("&limit", "&folderUIDs=ops&limit"), hits)
 
         result = run_module(
             grafana_dashboard.main,
-            grafana_args(path=dashboard_file()),
-            expect_success=False,
-        )
-
-        assert result["msg"].startswith(
-            "error : Unable to create the new dashboard My Dashboard : 400"
-        )
-
-    def test_check_mode_create(self, patch_fetch_url, dashboard_file):
-        api = fake_grafana()
-        api.route("GET", DASH_PATH, status=404)
-        patch_fetch_url(api)
-
-        result = run_module(
-            grafana_dashboard.main,
-            grafana_args(path=dashboard_file(), _ansible_check_mode=True),
-        )
-
-        assert result == {
-            "changed": True,
-            "failed": False,
-            "msg": "Dashboard My Dashboard will be created",
-        }
-        assert not api.sent("POST", SAVE_PATH)
-
-    def test_check_mode_update(self, patch_fetch_url, dashboard_file):
-        api = fake_grafana()
-        api.route("GET", DASH_PATH, EXISTING)
-        patch_fetch_url(api)
-
-        result = run_module(
-            grafana_dashboard.main,
-            grafana_args(
-                path=dashboard_file(dict(DASHBOARD, title="New title")),
-                _ansible_check_mode=True,
-            ),
-        )
-
-        assert result == {
-            "changed": True,
-            "failed": False,
-            "uid": "dash1",
-            "msg": "Dashboard New title will be updated",
-        }
-        assert not api.sent("POST", SAVE_PATH)
-
-    def test_download_from_url(self, patch_fetch_url):
-        api = fake_grafana()
-        api.route("GET", "/public/dashboard.json", DASHBOARD)
-        api.route("GET", DASH_PATH, status=404)
-        api.route("POST", SAVE_PATH, {"uid": "dash1"})
-        patch_fetch_url(api)
-
-        result = run_module(
-            grafana_dashboard.main,
-            grafana_args(path=GRAFANA_URL + "/public/dashboard.json"),
-        )
-
-        assert result["changed"] is True
-
-    def test_download_from_grafana_com(self, patch_fetch_url):
-        api = fake_grafana()
-        api.route("GET", DASH_PATH, status=404)
-        api.route("POST", SAVE_PATH, {"uid": "dash1"})
-        grafana_com = FakeGrafana(base_url="https://grafana.com")
-        grafana_com.route("GET", "/api/dashboards/1860/revisions/2/download", DASHBOARD)
-
-        def fetch_url(module, url, **kwargs):
-            if url.startswith("https://grafana.com"):
-                return grafana_com(module, url, **kwargs)
-            return api(module, url, **kwargs)
-
-        patch_fetch_url(fetch_url)
-
-        result = run_module(
-            grafana_dashboard.main,
-            grafana_args(dashboard_id="1860", dashboard_revision="2"),
-        )
-
-        assert result["changed"] is True
-        assert grafana_com.calls() == [
-            ("GET", "/api/dashboards/1860/revisions/2/download")
-        ]
-
-    def test_download_fails(self, patch_fetch_url):
-        api = fake_grafana()
-        api.route("GET", "/public/dashboard.json", status=404)
-        patch_fetch_url(api)
-
-        result = run_module(
-            grafana_dashboard.main,
-            grafana_args(path=GRAFANA_URL + "/public/dashboard.json"),
-            expect_success=False,
-        )
-
-        assert result["msg"].startswith(
-            "error : Unable to download grafana dashboard from url "
-            "https://grafana.example.com/public/dashboard.json"
-        )
-
-    def test_missing_file(self, tmp_path):
-        result = run_module(
-            grafana_dashboard.main,
-            grafana_args(path=str(tmp_path / "missing.json")),
-            expect_success=False,
-        )
-
-        assert result["msg"].startswith("error : Can't load json file")
-
-    def test_folder_not_found(self, patch_fetch_url, dashboard_file):
-        api = fake_grafana()
-        api.route("GET", "/api/folders", [{"id": 3, "uid": "f1", "title": "Other"}])
-        patch_fetch_url(api)
-
-        result = run_module(
-            grafana_dashboard.main,
-            grafana_args(path=dashboard_file(), folder="Ops"),
-            expect_success=False,
-        )
-
-        assert result["msg"] == "error : Dashboard folder 'Ops' does not exist."
-
-    def test_folder_lookup_fails(self, patch_fetch_url, dashboard_file):
-        api = fake_grafana()
-        api.route("GET", "/api/folders", status=500)
-        patch_fetch_url(api)
-
-        result = run_module(
-            grafana_dashboard.main,
-            grafana_args(path=dashboard_file(), folder="Ops"),
+            grafana_args(content=without(MODEL, "uid"), folder="ops"),
             expect_success=False,
         )
 
         assert result["msg"] == (
-            "error : Unable to query Grafana API for folders (name: Ops): 500"
+            "Several dashboards are titled 'My Dashboard' in folder 'ops'. "
+            "Set the uid option to choose one."
         )
 
-    def test_subfolder_needs_grafana_11(self, patch_fetch_url, dashboard_file):
-        patch_fetch_url(fake_grafana(version="10.4.0"))
+    def test_save_conflict_fails(self, api):
+        api.route("GET", DASH_PATH, current_dashboard(title="Old"))
+        api.route("POST", SAVE_PATH, {"message": "version mismatch"}, status=412)
 
         result = run_module(
-            grafana_dashboard.main,
-            grafana_args(path=dashboard_file(), folder="sub", parent_folder="parent"),
-            expect_success=False,
+            grafana_dashboard.main, grafana_args(content=MODEL), expect_success=False
         )
 
-        assert result["msg"] == "Subfolder API is available starting Grafana v11"
+        assert result["status"] == 412
+        assert result["msg"].endswith(": version mismatch")
 
-    def test_dashboard_lookup_fails(self, patch_fetch_url, dashboard_file):
-        api = fake_grafana()
+    def test_lookup_fails(self, api):
         api.route("GET", DASH_PATH, status=500)
-        patch_fetch_url(api)
 
         result = run_module(
-            grafana_dashboard.main,
-            grafana_args(path=dashboard_file()),
-            expect_success=False,
+            grafana_dashboard.main, grafana_args(content=MODEL), expect_success=False
         )
 
-        assert result["msg"].startswith("error : Unable to get dashboard dash1 :")
-
-    def test_grafana_4_create_with_slug(self, patch_fetch_url, dashboard_file):
-        api = fake_grafana(version="4.6.3")
-        api.route("GET", "/api/dashboards/db/my-dashboard", status=404)
-        api.route("POST", SAVE_PATH, {"slug": "my-dashboard"})
-        patch_fetch_url(api)
-
-        result = run_module(
-            grafana_dashboard.main,
-            grafana_args(path=dashboard_file(), slug="my-dashboard"),
-        )
-
-        assert result["changed"] is True
-        assert result["uid"] == "my-dashboard"
-        assert "folderId" not in api.sent("POST", SAVE_PATH)[0].body
-
-    def test_grafana_4_update_with_slug_from_meta(
-        self, patch_fetch_url, dashboard_file
-    ):
-        api = fake_grafana(version="4.6.3")
-        api.route("GET", "/api/dashboards/db/my-dashboard", EXISTING)
-        api.route("POST", SAVE_PATH, {"slug": "my-dashboard"})
-        patch_fetch_url(api)
-        path = dashboard_file(
-            {
-                "meta": {"slug": "my-dashboard"},
-                "dashboard": dict(DASHBOARD, title="New"),
-            }
-        )
-
-        result = run_module(grafana_dashboard.main, grafana_args(path=path))
-
-        assert result["changed"] is True
-        assert result["uid"] == "my-dashboard"
-
-    def test_grafana_4_needs_slug(self, patch_fetch_url, dashboard_file):
-        patch_fetch_url(fake_grafana(version="4.6.3"))
-
-        result = run_module(
-            grafana_dashboard.main,
-            grafana_args(path=dashboard_file()),
-            expect_success=False,
-        )
-
-        assert result["msg"] == "error : No slug found in JSON. Needed with Grafana < 5"
+        assert result["status"] == 500
 
 
-class TestGrafanaDashboardConnection(ModuleTestCase):
-    def test_api_key(self, patch_fetch_url, dashboard_file):
-        api = FakeGrafana()
-        api.route("GET", "/api/frontend/settings", {"buildInfo": {"version": "11.0.0"}})
-        api.route("GET", DASH_PATH, EXISTING)
-        patch_fetch_url(api)
-        module_args = {
-            "url": GRAFANA_URL + "/",
-            "grafana_api_key": "secret",
-            "path": dashboard_file(),
-        }
-
-        result = run_module(grafana_dashboard.main, module_args)
-
-        assert result["changed"] is False
-        assert ("POST", "/api/user/using/1") not in api.calls()
-        assert api.requests[0].headers["Authorization"] == "Bearer secret"
-
-    def test_basic_auth_is_forced(self, mocker, dashboard_file):
-        api = fake_grafana()
-        api.route("GET", DASH_PATH, EXISTING)
-        fetch_url = mocker.patch.object(grafana_dashboard, "fetch_url", side_effect=api)
-
-        run_module(grafana_dashboard.main, grafana_args(path=dashboard_file()))
-
-        module = fetch_url.call_args[0][0]
-        assert module.params["force_basic_auth"] is True
-        assert module.params["url_username"] == "admin"
-        assert module.params["url_password"] == "admin"
-
-    def test_organization_by_name(self, patch_fetch_url, dashboard_file):
-        api = fake_grafana(org_id=4)
-        api.route(
-            "GET",
-            "/api/user/orgs",
-            [{"orgId": 1, "name": "Main Org."}, {"orgId": 4, "name": "Team Org"}],
-        )
-        api.route("GET", DASH_PATH, EXISTING)
-        patch_fetch_url(api)
-
-        run_module(
-            grafana_dashboard.main,
-            grafana_args(path=dashboard_file(), org_name="Team Org"),
-        )
-
-        assert api.calls()[:2] == [
-            ("GET", "/api/user/orgs"),
-            ("POST", "/api/user/using/4"),
-        ]
-
-    def test_not_member_of_organization(self, patch_fetch_url, dashboard_file):
-        api = FakeGrafana()
-        api.route("GET", "/api/user/orgs", [{"orgId": 1, "name": "Main Org."}])
-        patch_fetch_url(api)
-
-        result = run_module(
-            grafana_dashboard.main,
-            grafana_args(path=dashboard_file(), org_name="Team Org"),
-            expect_success=False,
-        )
-
-        assert result["msg"] == (
-            "error : Current user isn't member of organization: Team Org"
-        )
-
-    def test_list_organizations_fails(self, patch_fetch_url, dashboard_file):
-        api = FakeGrafana()
-        api.route("GET", "/api/user/orgs", status=401)
-        patch_fetch_url(api)
-
-        result = run_module(
-            grafana_dashboard.main,
-            grafana_args(path=dashboard_file(), org_name="Team Org"),
-            expect_success=False,
-        )
-
-        assert result["msg"].startswith(
-            "error : Unable to retrieve users organizations"
-        )
-
-    def test_switch_organization_fails(self, patch_fetch_url, dashboard_file):
-        api = FakeGrafana()
-        api.route("POST", "/api/user/using/1", status=401)
-        patch_fetch_url(api)
-
-        result = run_module(
-            grafana_dashboard.main,
-            grafana_args(path=dashboard_file()),
-            expect_success=False,
-        )
-
-        assert result["msg"].startswith("error : Unable to switch to organization 1")
-
-    def test_version_lookup_fails(self, patch_fetch_url, dashboard_file):
-        api = FakeGrafana()
-        api.route("POST", "/api/user/using/1")
-        api.route("GET", "/api/frontend/settings", status=500)
-        patch_fetch_url(api)
-
-        result = run_module(
-            grafana_dashboard.main,
-            grafana_args(path=dashboard_file()),
-            expect_success=False,
-        )
-
-        assert result["msg"].startswith("error : Unable to get grafana version")
-
-    def test_version_missing_from_settings(self, patch_fetch_url, dashboard_file):
-        api = FakeGrafana()
-        api.route("POST", "/api/user/using/1")
-        api.route("GET", "/api/frontend/settings", {"buildInfo": {}})
-        patch_fetch_url(api)
-
-        result = run_module(
-            grafana_dashboard.main,
-            grafana_args(path=dashboard_file()),
-            expect_success=False,
-        )
-
-        assert result["msg"] == "error : 'version'"
-
-
-class TestGrafanaDashboardAbsent(ModuleTestCase):
-    def test_delete_dashboard(self, patch_fetch_url):
-        api = fake_grafana()
-        api.route("GET", DASH_PATH, EXISTING)
-        api.route("DELETE", DASH_PATH, {"title": "My Dashboard"})
-        patch_fetch_url(api)
+class TestAbsent(ModuleTestCase):
+    def test_delete_by_uid(self, api):
+        api.route("GET", DASH_PATH, current_dashboard())
+        api.route("DELETE", DASH_PATH)
 
         result = run_module(
             grafana_dashboard.main, grafana_args(state="absent", uid="dash1")
         )
 
-        assert result == {
-            "changed": True,
-            "failed": False,
-            "msg": "Dashboard dash1 deleted",
-            "uid": "dash1",
-        }
+        assert result["changed"] is True
+        assert result["msg"] == "Dashboard My Dashboard deleted"
+        assert result["uid"] == "dash1"
+        assert result["dashboard"] is None
+        assert result["diff"]["before"]["uid"] == "dash1"
+        assert result["diff"]["after"] is None
+        assert len(api.sent("DELETE", DASH_PATH)) == 1
 
-    def test_delete_missing_dashboard(self, patch_fetch_url):
-        api = fake_grafana()
-        api.route("GET", DASH_PATH, status=404)
-        patch_fetch_url(api)
+    def test_delete_by_title(self, api):
+        api.route("GET", SEARCH_PATH, [{"uid": "dash1", "title": "My Dashboard"}])
+        api.route("GET", DASH_PATH, current_dashboard())
+        api.route("DELETE", DASH_PATH)
 
         result = run_module(
-            grafana_dashboard.main, grafana_args(state="absent", uid="dash1")
+            grafana_dashboard.main, grafana_args(state="absent", name="My Dashboard")
         )
 
-        assert result == {
-            "changed": False,
-            "failed": False,
-            "msg": "Dashboard dash1 does not exist.",
-            "uid": "dash1",
-        }
-        assert not api.sent("DELETE", DASH_PATH)
+        assert result["changed"] is True
+        assert len(api.sent("DELETE", DASH_PATH)) == 1
 
-    def test_delete_check_mode(self, patch_fetch_url):
-        api = fake_grafana()
-        api.route("GET", DASH_PATH, EXISTING)
-        patch_fetch_url(api)
+    def test_delete_check_mode(self, api):
+        api.route("GET", DASH_PATH, current_dashboard())
 
         result = run_module(
             grafana_dashboard.main,
@@ -667,14 +630,31 @@ class TestGrafanaDashboardAbsent(ModuleTestCase):
         )
 
         assert result["changed"] is True
-        assert result["msg"] == "Dashboard dash1 will be deleted"
-        assert not api.sent("DELETE", DASH_PATH)
+        assert api.calls() == [("GET", DASH_PATH)]
 
-    def test_delete_fails(self, patch_fetch_url):
-        api = fake_grafana()
-        api.route("GET", DASH_PATH, EXISTING)
+    @pytest.mark.parametrize(
+        "args, label, uid",
+        [
+            ({"uid": "dash1"}, "with uid dash1", "dash1"),
+            ({"title": "My Dashboard"}, "My Dashboard", None),
+        ],
+    )
+    def test_missing(self, api, args, label, uid):
+        api.route("GET", DASH_PATH, status=404)
+        api.route("GET", SEARCH_PATH, [])
+
+        result = run_module(
+            grafana_dashboard.main, grafana_args(state="absent", **args)
+        )
+
+        assert result["changed"] is False
+        assert result["msg"] == "Dashboard %s does not exist." % label
+        assert result["uid"] == uid
+        assert result["dashboard"] is None
+
+    def test_delete_fails(self, api):
+        api.route("GET", DASH_PATH, current_dashboard())
         api.route("DELETE", DASH_PATH, status=403)
-        patch_fetch_url(api)
 
         result = run_module(
             grafana_dashboard.main,
@@ -682,175 +662,117 @@ class TestGrafanaDashboardAbsent(ModuleTestCase):
             expect_success=False,
         )
 
-        assert result["msg"].startswith("error : Unable to update the dashboard dash1")
+        assert result["status"] == 403
+        assert result["method"] == "DELETE"
 
-    def test_delete_needs_uid(self, patch_fetch_url):
-        patch_fetch_url(fake_grafana())
 
-        result = run_module(
-            grafana_dashboard.main, grafana_args(state="absent"), expect_success=False
+class TestExport(ModuleTestCase):
+    def export(self, path, expect_success=True, **args):
+        return run_module(
+            grafana_dashboard.main,
+            grafana_args(state="export", uid="dash1", path=str(path), **args),
+            expect_success=expect_success,
         )
 
-        assert result["msg"] == "error : Can't delete dashboard : No uid specified %s"
+    @pytest.mark.parametrize("before", [None, "{}", "not json"])
+    def test_export(self, api, tmp_path, before):
+        api.route("GET", DASH_PATH, current_dashboard())
+        path = tmp_path / "export.json"
+        if before is not None:
+            path.write_text(before)
 
-    def test_grafana_4_delete_with_slug(self, patch_fetch_url):
-        api = fake_grafana(version="4.6.3")
-        api.route("GET", "/api/dashboards/db/my-dashboard", EXISTING)
-        api.route("DELETE", "/api/dashboards/db/my-dashboard")
-        patch_fetch_url(api)
-
-        result = run_module(
-            grafana_dashboard.main, grafana_args(state="absent", slug="my-dashboard")
-        )
+        result = self.export(path)
 
         assert result["changed"] is True
-        assert result["uid"] == "my-dashboard"
+        assert result["msg"] == "Dashboard My Dashboard exported to %s" % path
+        assert result["uid"] == "dash1"
+        assert result["dashboard"]["title"] == "My Dashboard"
+        assert json.loads(path.read_text()) == current_dashboard()
+        # The temporary file is gone.
+        assert list(tmp_path.iterdir()) == [path]
 
-    def test_grafana_4_delete_needs_slug(self, patch_fetch_url):
-        patch_fetch_url(fake_grafana(version="4.6.3"))
-
-        result = run_module(
-            grafana_dashboard.main, grafana_args(state="absent"), expect_success=False
-        )
-
-        assert result["msg"] == "error : No slug parameter. Needed with grafana < 5"
-
-
-class TestGrafanaDashboardExport(ModuleTestCase):
-    def test_export_dashboard(self, patch_fetch_url, tmp_path):
-        api = fake_grafana()
-        api.route("GET", DASH_PATH, EXISTING)
-        patch_fetch_url(api)
-        path = str(tmp_path / "export.json")
-
-        result = run_module(
-            grafana_dashboard.main,
-            grafana_args(state="export", uid="dash1", path=path),
-        )
-
-        assert result == {
-            "changed": True,
-            "failed": False,
-            "msg": "Dashboard dash1 exported to %s" % path,
-            "uid": "dash1",
-        }
-        with open(path) as f:
-            assert json.load(f) == EXISTING
-
-    def test_export_missing_dashboard(self, patch_fetch_url, tmp_path):
-        api = fake_grafana()
-        api.route("GET", DASH_PATH, status=404)
-        patch_fetch_url(api)
+    def test_already_exported(self, api, tmp_path):
+        api.route("GET", DASH_PATH, current_dashboard())
         path = tmp_path / "export.json"
+        path.write_text(json.dumps(current_dashboard()))
 
-        result = run_module(
-            grafana_dashboard.main,
-            grafana_args(state="export", uid="dash1", path=str(path)),
-        )
+        result = self.export(path)
 
         assert result["changed"] is False
-        assert result["msg"] == "Dashboard dash1 does not exist."
-        assert not path.exists()
+        assert result["msg"] == ("Dashboard My Dashboard already exported to %s" % path)
 
-    def test_export_check_mode(self, patch_fetch_url, tmp_path):
-        api = fake_grafana()
-        api.route("GET", DASH_PATH, EXISTING)
-        patch_fetch_url(api)
+    def test_check_mode(self, api, tmp_path):
+        api.route("GET", DASH_PATH, current_dashboard())
         path = tmp_path / "export.json"
 
-        result = run_module(
-            grafana_dashboard.main,
-            grafana_args(
-                state="export", uid="dash1", path=str(path), _ansible_check_mode=True
-            ),
-        )
+        result = self.export(path, _ansible_check_mode=True)
 
         assert result["changed"] is True
-        assert result["msg"] == "Dashboard dash1 will be exported to %s" % path
         assert not path.exists()
 
-    def test_export_write_fails(self, patch_fetch_url, tmp_path):
-        api = fake_grafana()
-        api.route("GET", DASH_PATH, EXISTING)
-        patch_fetch_url(api)
+    def test_missing_dashboard(self, api, tmp_path):
+        api.route("GET", DASH_PATH, status=404)
+        path = tmp_path / "export.json"
 
-        result = run_module(
+        result = self.export(path)
+
+        assert result["changed"] is False
+        assert result["msg"] == "Dashboard with uid dash1 does not exist."
+        assert result["dashboard"] is None
+        assert not path.exists()
+
+    def test_unreadable_path_fails(self, api, tmp_path):
+        api.route("GET", DASH_PATH, current_dashboard())
+
+        result = self.export(tmp_path, expect_success=False)
+
+        assert result["msg"].startswith("Unable to read %s: " % tmp_path)
+
+    def test_unwritable_path_fails(self, api, tmp_path):
+        api.route("GET", DASH_PATH, current_dashboard())
+        path = tmp_path / "missing" / "export.json"
+
+        result = self.export(path, expect_success=False)
+
+        assert result["msg"].startswith("Unable to write %s: " % path)
+
+    def test_is_deprecated(self, api, tmp_path, mocker):
+        api.route("GET", DASH_PATH, status=404)
+        deprecate = mocker.patch.object(grafana_dashboard.AnsibleModule, "deprecate")
+
+        self.export(tmp_path / "export.json")
+
+        deprecate.assert_called_once()
+        assert deprecate.call_args.kwargs == {
+            "version": "4.0.0",
+            "collection_name": "community.grafana",
+        }
+
+
+class TestConnection(ModuleTestCase):
+    def test_basic_auth_and_org(self, api):
+        api.route("GET", DASH_PATH, current_dashboard())
+
+        run_module(grafana_dashboard.main, grafana_args(content=MODEL, org_id=2))
+
+        assert api.requests[0].headers["Authorization"] == auth_header()
+        assert api.requests[0].headers["X-Grafana-Org-Id"] == 2
+
+    def test_org_name(self, api):
+        api.route("GET", "/api/user/orgs", [{"orgId": 4, "name": "Team"}])
+        api.route("GET", DASH_PATH, current_dashboard())
+
+        run_module(grafana_dashboard.main, grafana_args(content=MODEL, org_name="Team"))
+
+        assert api.requests[1].headers["X-Grafana-Org-Id"] == 4
+
+    def test_api_key(self, api):
+        api.route("GET", DASH_PATH, current_dashboard())
+
+        run_module(
             grafana_dashboard.main,
-            grafana_args(
-                state="export", uid="dash1", path=str(tmp_path / "missing" / "d.json")
-            ),
-            expect_success=False,
+            {"url": GRAFANA_URL, "grafana_api_key": "token", "content": MODEL},
         )
 
-        assert result["msg"].startswith(
-            "error : Can't export dashboard : Can't write json file"
-        )
-
-    def test_export_needs_uid(self, patch_fetch_url, tmp_path):
-        patch_fetch_url(fake_grafana())
-
-        result = run_module(
-            grafana_dashboard.main,
-            grafana_args(state="export", path=str(tmp_path / "d.json")),
-            expect_success=False,
-        )
-
-        assert result["msg"] == "error : Can't export dashboard : No uid specified"
-
-    def test_grafana_4_export_with_slug(self, patch_fetch_url, tmp_path):
-        api = fake_grafana(version="4.6.3")
-        api.route("GET", "/api/dashboards/db/my-dashboard", EXISTING)
-        patch_fetch_url(api)
-
-        result = run_module(
-            grafana_dashboard.main,
-            grafana_args(
-                state="export", slug="my-dashboard", path=str(tmp_path / "d.json")
-            ),
-        )
-
-        assert result["uid"] == "my-dashboard"
-
-    def test_grafana_4_export_needs_slug(self, patch_fetch_url, tmp_path):
-        patch_fetch_url(fake_grafana(version="4.6.3"))
-
-        result = run_module(
-            grafana_dashboard.main,
-            grafana_args(state="export", path=str(tmp_path / "d.json")),
-            expect_success=False,
-        )
-
-        assert result["msg"] == "error : No slug parameter. Needed with grafana < 5"
-
-
-@pytest.mark.parametrize(
-    "payload, dashboard, changed",
-    [
-        pytest.param(
-            {"dashboard": {"title": "A", "version": 1, "id": 1}, "folderId": 0},
-            {"dashboard": {"title": "A", "version": 9, "id": 5}, "meta": {}},
-            False,
-            id="version_and_id_ignored",
-        ),
-        pytest.param(
-            {"dashboard": {"title": "A"}, "folderId": 3, "meta": {"x": 1}},
-            {"dashboard": {"title": "A"}, "meta": {"folderId": 3}},
-            False,
-            id="folder_from_meta",
-        ),
-        pytest.param(
-            {"dashboard": {"title": "A"}, "folderId": 3},
-            {"dashboard": {"title": "A"}, "folderId": 0, "meta": {}},
-            True,
-            id="moved_folder",
-        ),
-        pytest.param(
-            {"dashboard": {"title": "B"}, "folderId": 0},
-            {"dashboard": {"title": "A"}, "meta": {}},
-            True,
-            id="changed_title",
-        ),
-    ],
-)
-def test_is_grafana_dashboard_changed(payload, dashboard, changed):
-    assert grafana_dashboard.is_grafana_dashboard_changed(payload, dashboard) is changed
+        assert api.requests[0].headers["Authorization"] == "Bearer token"
+        assert "X-Grafana-Org-Id" not in api.requests[0].headers

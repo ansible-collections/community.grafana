@@ -2,6 +2,8 @@ from __future__ import absolute_import, division, print_function
 
 __metaclass__ = type
 
+import pytest
+
 from ansible_collections.community.grafana.plugins.module_utils.models._dashboard import (
     Dashboard,
     DesiredDashboard,
@@ -54,3 +56,133 @@ def test_update_without_existing_uses_root_folder():
 
     assert created.folder_uid == ""
     assert created.to_output()["folderTitle"] == "General"
+
+
+def test_lookup_output():
+    dashboard = Dashboard(
+        {
+            "dashboard": {
+                "uid": "abc",
+                "id": 7,
+                "title": "Nodes",
+                "version": 3,
+                "tags": ["linux"],
+            },
+            "meta": {
+                "folderUid": "infra",
+                "folderTitle": "Infra",
+                "url": "/d/abc/nodes",
+                "provisioned": True,
+            },
+        }
+    )
+
+    assert dashboard.to_output() == {
+        "uid": "abc",
+        "id": 7,
+        "title": "Nodes",
+        "url": "/d/abc/nodes",
+        "version": 3,
+        "tags": ["linux"],
+        "folderUid": "infra",
+        "folderTitle": "Infra",
+        "provisioned": True,
+        "model": dashboard.model,
+    }
+
+
+def test_version_from_meta():
+    dashboard = Dashboard({"dashboard": {"uid": "abc"}, "meta": {"version": 5}})
+
+    assert dashboard.to_output()["version"] == 5
+
+
+def test_empty_lookup():
+    dashboard = Dashboard({"dashboard": None, "meta": None})
+
+    assert dashboard.model == {}
+    assert dashboard.meta == {}
+    assert dashboard.uid is None
+    assert dashboard.to_output()["tags"] == []
+
+
+def test_to_dict_is_the_response():
+    response = {"dashboard": {"uid": "abc"}, "meta": {}}
+
+    assert Dashboard(response).to_dict() is response
+
+
+@pytest.mark.parametrize(
+    "model, label",
+    [({"uid": "abc", "title": "Nodes"}, "Nodes"), ({"uid": "abc"}, "with uid abc")],
+)
+def test_label(model, label):
+    assert DesiredDashboard(model).label == label
+
+
+@pytest.mark.parametrize(
+    "folder_uid, expected",
+    [(None, ""), ("", ""), ("general", ""), ("infra", "infra")],
+)
+def test_folder_uid(folder_uid, expected):
+    dashboard = Dashboard({"dashboard": {}, "meta": {"folderUid": folder_uid}})
+
+    assert dashboard.folder_uid == expected
+
+
+@pytest.mark.parametrize(
+    "model, folder_uid, same",
+    [
+        pytest.param({"title": "A", "id": 9, "version": 9}, "", True, id="managed"),
+        pytest.param({"title": "A"}, "general", True, id="root-folder"),
+        pytest.param({"title": "A"}, "infra", False, id="folder"),
+        pytest.param({"title": "B"}, "", False, id="title"),
+        pytest.param({"title": "A", "tags": []}, "", False, id="new-key"),
+    ],
+)
+def test_matches(model, folder_uid, same):
+    existing = Dashboard({"dashboard": {"title": "A", "id": 1, "version": 1}})
+    other = Dashboard({"dashboard": model, "meta": {"folderUid": folder_uid}})
+
+    assert other.matches(existing) is same
+    assert existing.matches(other) is same
+
+
+def test_update_replaces_the_whole_model():
+    existing = Dashboard(
+        {"dashboard": {"uid": "abc", "id": 7, "title": "Old", "tags": ["x"]}}
+    )
+    model = {"title": "New"}
+
+    updated = DesiredDashboard(model).update(existing)
+
+    # The version is not known, so it counts from zero.
+    assert updated.model == {"uid": "abc", "id": 7, "title": "New", "version": 1}
+    assert model == {"title": "New"}
+
+
+def test_update_with_a_folder():
+    existing = existing_dashboard()
+    folder = {"uid": "ops", "title": "Ops"}
+
+    output = DesiredDashboard({"title": "Nodes"}, folder).update(existing).to_output()
+
+    assert output["folderUid"] == "ops"
+    assert output["folderTitle"] == "Ops"
+    assert output["url"] == "/d/abc"
+    assert existing.folder_uid == "infra"
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=AssertionError,
+    reason="update only sets the existing uid when the uid key is missing",
+)
+@pytest.mark.parametrize("uid", [None, ""])
+def test_update_with_an_empty_uid(uid):
+    existing = existing_dashboard()
+
+    updated = DesiredDashboard({"title": "Nodes", "uid": uid}).update(existing)
+
+    assert updated.uid == "abc"
+    assert updated.matches(existing)

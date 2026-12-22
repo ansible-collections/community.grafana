@@ -31,6 +31,30 @@ def existing_datasource(**overrides):
     return Datasource(ds)
 
 
+class TestProperties:
+    def test_values(self):
+        ds = existing_datasource(isDefault=True, secureJsonData={"pw": "x"})
+
+        assert ds.uid == "abc"
+        assert ds.name == "prom"
+        assert ds.type == "prometheus"
+        assert ds.is_default is True
+        assert ds.json_data == {"httpMethod": "GET"}
+        assert ds.secure_json_data == {"pw": "x"}
+        assert ds.secret_names == {"pw"}
+
+    def test_missing_fields(self):
+        ds = Datasource({})
+
+        assert ds.uid is None
+        assert ds.name is None
+        assert ds.type is None
+        assert ds.is_default is False
+        assert ds.json_data == {}
+        assert ds.secure_json_data == {}
+        assert ds.secret_names == set()
+
+
 class TestMatches:
     def test_read_only_fields_are_ignored(self):
         other = existing_datasource(id=8, version=9, readOnly=True)

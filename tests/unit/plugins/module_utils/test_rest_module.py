@@ -133,3 +133,30 @@ class TestGrafanaRestModule:
         assert exc.value.args[0]["msg"] == (
             "Unable to find an organization with the name Other"
         )
+
+    def test_timeout_is_passed_to_the_client(self, mocker):
+        client = mocker.patch.object(_rest_module, "GrafanaClient")
+
+        GrafanaRestModule(FakeModule(grafana_args(timeout=1)))
+
+        assert client.call_args.kwargs["timeout"] == 1
+
+    @pytest.mark.parametrize("timeout", [0, -5])
+    def test_timeout_below_one_fails(self, mocker, timeout):
+        client = mocker.patch.object(_rest_module, "GrafanaClient")
+
+        with pytest.raises(AnsibleFailJson) as exc:
+            GrafanaRestModule(FakeModule(grafana_args(timeout=timeout)))
+
+        assert exc.value.args[0]["msg"] == (
+            "timeout must be at least 1 second, not %d" % timeout
+        )
+        client.assert_not_called()
+
+    def test_org_lookup_error_is_raised(self, api):
+        api.route("GET", "/api/user/orgs", status=401)
+
+        with pytest.raises(GrafanaAPIError) as exc:
+            GrafanaRestModule(FakeModule(grafana_args(org_name="Team")))
+
+        assert exc.value.status == 401

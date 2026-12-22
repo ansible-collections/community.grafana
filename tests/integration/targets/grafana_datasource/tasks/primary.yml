@@ -718,8 +718,10 @@
   always:
     - name: Clean up primary flow datasources
       community.grafana.grafana_datasource:
-        name: "{{ item }}"
+        name: "{{ _source }}"
         state: absent
+      loop_control:
+        loop_var: _source
       loop:
         - datasource-primary
         - datasource-primary-default

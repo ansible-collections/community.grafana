@@ -220,6 +220,42 @@ class TestUpdate(ModuleTestCase):
         for field in ("id", "orgId", "typeLogoUrl", "readOnly", "secureJsonFields"):
             assert field not in put
 
+    def test_rename_by_uid(self, api):
+        api.route("GET", UID_PATH, current_datasource(name="old name"))
+        api.route("PUT", UID_PATH)
+        api.route("GET", UID_PATH, current_datasource())
+
+        result = run_module(grafana_datasource.main, dict(DS_ARGS, uid=DS_UID))
+
+        assert result["changed"] is True
+        assert result["diff"]["before"]["name"] == "old name"
+        assert result["datasource"]["name"] == DS_NAME
+        assert api.sent("PUT", UID_PATH)[0].body["name"] == DS_NAME
+
+    def test_update_by_uid_without_name(self, api):
+        api.route("GET", UID_PATH, current_datasource())
+        args = grafana_args(uid=DS_UID, ds_type="prometheus")
+
+        result = run_module(grafana_datasource.main, args)
+
+        # Neither the name nor the url is set, so both keep their value.
+        assert result["changed"] is False
+        assert result["datasource"]["name"] == DS_NAME
+
+    def test_update_conflict_fails(self, api):
+        api.route("GET", NAME_PATH, current_datasource(url="https://old.example.com"))
+        api.route(
+            "PUT",
+            UID_PATH,
+            {"message": "Datasource has already been updated by someone else"},
+            status=409,
+        )
+
+        result = run_module(grafana_datasource.main, DS_ARGS, expect_success=False)
+
+        assert result["status"] == 409
+        assert "already been updated by someone else" in result["msg"]
+
     def test_update_check_mode(self, api):
         api.route("GET", NAME_PATH, current_datasource(url="https://old.example.com"))
 
@@ -398,6 +434,17 @@ class TestDelete(ModuleTestCase):
         assert result["datasource"] is None
         assert result["msg"] == "Datasource prometheus ds does not exist."
 
+    def test_delete_fails(self, api):
+        api.route("GET", NAME_PATH, current_datasource())
+        api.route("DELETE", UID_PATH, {"message": "read-only"}, status=403)
+
+        result = run_module(
+            grafana_datasource.main, dict(DS_ARGS, state="absent"), expect_success=False
+        )
+
+        assert result["status"] == 403
+        assert result["method"] == "DELETE"
+
     def test_uid_not_found_does_not_delete_by_name(self, api):
         api.route("GET", UID_PATH, status=404)
         api.route("GET", NAME_PATH, current_datasource(uid="other"))
@@ -473,9 +520,19 @@ class TestConnection(ModuleTestCase):
             pytest.param(
                 grafana_args(ds_type="prometheus"), "one of the following", id="name"
             ),
+            pytest.param(
+                dict(DS_ARGS, tls_client_cert="cert"),
+                "parameters are required together: tls_client_cert, tls_client_key",
+                id="tls-key",
+            ),
+            pytest.param(
+                dict(DS_ARGS, tls_ca_cert="ca", tls_skip_verify=True),
+                "mutually exclusive: tls_ca_cert|tls_skip_verify",
+                id="tls-ca-and-skip",
+            ),
         ],
     )
-    def test_required_options(self, args, message):
+    def test_invalid_options(self, args, message):
         result = run_module(grafana_datasource.main, args, expect_success=False)
 
         assert message in result["msg"]
