@@ -57,3 +57,10 @@ class TestAnnotationInfo(ModuleTestCase):
         api.route("GET", "/api/annotations/1", dict(id=1, text="Example", time=1))
         result = run_module(main, grafana_args(annotation_id=1))
         assert result["annotations"][0]["id"] == 1
+
+    def test_order(self, mocker):
+        api = FakeGrafana().patch_client(mocker)
+        rows = [dict(id=i, time=10, text="Event") for i in (3, 1, 2)]
+        api.route("GET", "/api/annotations?type=annotation&limit=100", rows)
+        result = run_module(main, grafana_args())
+        assert [row["id"] for row in result["annotations"]] == [3, 1, 2]

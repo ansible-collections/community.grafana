@@ -24,6 +24,11 @@
       community.grafana.grafana_annotation: *create
       register: second
 
+    - name: Predict repeated create
+      community.grafana.grafana_annotation: *create
+      check_mode: true
+      register: second_check
+
     - name: Search by time, tags and correlation
       community.grafana.grafana_annotation_info:
         <<: *search
@@ -39,6 +44,7 @@
           - preview is changed and preview.diff.before is none
           - initial.annotations == []
           - first is changed and second is changed
+          - second_check is changed
           - first.annotation.id != second.annotation.id
           - matches is not changed and matches.annotations | length == 2
           - first.annotation in matches.annotations
@@ -65,6 +71,11 @@
       community.grafana.grafana_annotation: *update
       register: repeated
 
+    - name: Predict repeated update
+      community.grafana.grafana_annotation: *update
+      check_mode: true
+      register: repeated_check
+
     - name: Predict deletion
       community.grafana.grafana_annotation: &delete
         <<: *lookup
@@ -84,6 +95,11 @@
       community.grafana.grafana_annotation: *delete
       register: absent
 
+    - name: Predict repeated delete
+      community.grafana.grafana_annotation: *delete
+      check_mode: true
+      register: absent_check
+
     - name: Look up deleted marker
       community.grafana.grafana_annotation_info: *lookup
       register: missing
@@ -97,6 +113,8 @@
           - updated.annotation.text == 'Completed'
           - predicted_delete is changed and before_delete.annotations == [updated.annotation]
           - deleted is changed and absent is not changed
+          - repeated_check is not changed
+          - absent_check is not changed
           - missing.annotations == []
 
   always:

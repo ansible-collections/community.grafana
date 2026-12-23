@@ -86,3 +86,57 @@ class FolderResource:
     @staticmethod
     def required_by():
         return {"parent_folder": "folder"}
+
+
+class AnnotationResource:
+    """Options for managing and finding Grafana annotations."""
+
+    @staticmethod
+    def argument_spec():
+        """Build the argument specification for both annotation modules.
+
+        Returns:
+            dict: Shared annotation options for AnsibleModule.
+        """
+        return dict(
+            annotation_id=dict(type="int"),
+            dashboard_uid=dict(type="str"),
+            panel_id=dict(type="int"),
+            tags=dict(type="list", elements="str"),
+            correlation_key=dict(type="str", no_log=False),
+        )
+
+    @staticmethod
+    def required_by():
+        """Return the dashboard requirement for panel annotations."""
+        return {"panel_id": "dashboard_uid"}
+
+    @staticmethod
+    def validate(module):
+        """Validate identifiers and times, then normalize tags in place.
+
+        Args:
+            module (AnsibleModule): The module whose parameters need validation.
+        """
+        p = module.params
+        for field in (
+            "annotation_id",
+            "panel_id",
+            "time",
+            "time_end",
+            "time_from",
+            "time_to",
+            "limit",
+        ):
+            if p.get(field) is not None and p[field] <= 0:
+                module.fail_json(msg=f"{field} must be positive")
+        for field in ("dashboard_uid", "text", "correlation_key"):
+            if p.get(field) is not None and not p[field].strip():
+                module.fail_json(msg=f"{field} cannot be empty")
+        if p["tags"] is not None:
+            from .models._annotation import normalize_tags
+
+            try:
+                p["tags"] = normalize_tags(p["tags"])
+            except ValueError as error:
+                module.fail_json(msg=str(error))

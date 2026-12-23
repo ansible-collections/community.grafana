@@ -6,10 +6,8 @@
       grafana_user: "{{ grafana_username }}"
       grafana_password: "{{ grafana_password }}"
     community.grafana.grafana_annotation_info: *credentials
-    ansible.builtin.uri:
-      url_username: "{{ grafana_username }}"
-      url_password: "{{ grafana_password }}"
-      force_basic_auth: true
+    community.grafana.grafana_dashboard: *credentials
+    community.grafana.grafana_user: *credentials
   block:
     - name: Test organization annotation creation, search, updates and deletion
       ansible.builtin.include_tasks: organization_annotations.yml
