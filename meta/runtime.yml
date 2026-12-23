@@ -16,6 +16,11 @@ action_groups:
     - grafana_user
     - grafana_silence
 plugin_routing:
+  lookup:
+    grafana_dashboard:
+      deprecation:
+        removal_version: 4.0.0
+        warning_text: Use the community.grafana.grafana_dashboard_info module instead.
   modules:
     grafana_notification_channel:
       tombstone:

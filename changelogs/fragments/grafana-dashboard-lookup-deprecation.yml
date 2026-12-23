@@ -1,0 +1,8 @@
+---
+deprecated_features:
+  - grafana_dashboard lookup plugin - the lookup plugin is deprecated and will be removed in community.grafana 4.0.0.
+    Use the ``community.grafana.grafana_dashboard_info`` module instead. Its ``dashboards`` return value is keyed by
+    uid, so use ``dashboards.values() | list`` to get a list. The lookup's ``search`` option matches part of the
+    title, while the module's ``title`` option only matches the whole title, so filter the result to keep that
+    behavior. See the migration guide for how the options and the result map to the module's
+    (https://github.com/ansible-collections/community.grafana/blob/main/docs/migrating-from-grafana-dashboard-lookup.md).
