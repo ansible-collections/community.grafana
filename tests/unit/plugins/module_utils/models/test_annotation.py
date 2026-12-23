@@ -49,9 +49,7 @@ def test_partial_update():
     assert not matches(before, after)
     assert after.id == before.id
     assert before.to_output()["tags"] == ["a", "b"]
-    assert after.to_payload() == dict(
-        text="Deploy", time=123, timeEnd=123, tags=["ansible_correlation:run%3A1"]
-    )
+    assert after.to_payload(before) == {"tags": ["ansible_correlation:run%3A1"]}
 
 
 def test_new_annotation():
@@ -75,3 +73,29 @@ def test_change_start(end, expected):
 def test_cannot_move_panel():
     with pytest.raises(ValueError, match="panel_id"):
         desired(panel_id=2).update(existing(panelId=1))
+
+
+def test_preserve_reserved_tags():
+    reserved = [
+        "ansible_correlation:A",
+        "ansible_correlation:B",
+        "ansible_correlation:legacy/foo",
+    ]
+    before = existing(tags=["old"] + reserved)
+    assert desired(text="Done").update(before).to_payload(before) == {"text": "Done"}
+    assert desired(tags=["new"]).update(before).to_payload(before) == {
+        "tags": ["new"] + reserved
+    }
+    assert desired(correlation_key="run/2").update(before).to_payload(before) == {
+        "tags": ["old", "ansible_correlation:run%2F2"]
+    }
+
+
+def test_partial_time_update():
+    point = existing()
+    region = existing(timeEnd=300)
+    assert desired(time=200).update(point).to_payload(point) == {
+        "time": 200,
+        "timeEnd": 200,
+    }
+    assert desired(time=200).update(region).to_payload(region) == {"time": 200}

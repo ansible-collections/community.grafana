@@ -15,36 +15,21 @@ description:
 extends_documentation_fragment:
   - community.grafana.rest_api_client
   - community.grafana.org_resource
+  - community.grafana.annotation_resource
 options:
   annotation_id:
-    type: int
     description:
-      - The numeric ID that Grafana assigns to an annotation.
       - With O(state=present), creation without this ID is not idempotent. Each execution creates a new annotation.
       - Save RV(annotation.id) for idempotent updates and deletions.
       - If the ID does not exist, an update fails and a deletion reports no change.
   dashboard_uid:
-    type: str
-    description:
-      - The unique identifier of the dashboard.
-      - You cannot move an existing annotation to another dashboard.
+    description: The dashboard UID. You cannot move an existing annotation to another dashboard.
   panel_id:
-    type: int
-    description:
-      - The panel ID. This option requires O(dashboard_uid).
-      - You cannot change the panel of an existing annotation.
+    description: The panel ID requires O(dashboard_uid). You cannot change the panel of an existing annotation.
   tags:
-    type: list
-    elements: str
     description:
-      - Use plain tags or C(key:value) pairs with one colon.
-      - Supply an empty list to remove ordinary tags. The module ignores tag order.
-  correlation_key:
-    type: str
-    description:
-      - The external event identifier. The module uses a reserved C(ansible_correlation:) tag with a URL-encoded value.
-      - The key helps you find annotations. Reusing the key does not prevent duplicate creation.
-      - The identifier is public. Do not include secrets.
+      - Use plain tags or C(key:value) pairs with one colon. The module ignores tag order.
+      - Supply an empty list to remove ordinary tags.
   state:
     type: str
     default: present
@@ -186,7 +171,7 @@ class AnnotationModule(GrafanaRestModule):
             response = self.api.create(annotation.to_payload())
             annotation_id = response["id"]
         else:
-            self.api.update(annotation_id, annotation.to_payload())
+            self.api.update(annotation_id, annotation.to_payload(self.existing))
         saved = self.api.get_by_id(annotation_id)
         if saved is None:
             self.module.fail_json(
@@ -213,11 +198,15 @@ def do_present_state(am: AnnotationModule, result: dict, module: AnsibleModule):
         module.fail_json(msg=str(error))
 
     if existing and matches(existing, updated):
+        result["msg"] = f"Annotation {existing.id} unchanged"
         result["annotation"] = existing.to_output()
         return
 
     saved = updated if module.check_mode else am.save(updated)
     result["changed"] = True
+    label = f"Annotation {saved.id}" if saved.id is not None else "Annotation"
+    action = "updated" if existing else "created"
+    result["msg"] = f"{label} {action}"
     result["annotation"] = saved.to_output()
     result["diff"] = {
         "before": existing.to_output() if existing else None,
@@ -235,7 +224,9 @@ def do_absent_state(am: AnnotationModule, result: dict, module: AnsibleModule):
     """
     result["annotation"] = None
     if am.existing is None:
+        result["msg"] = f"Annotation {am.params['annotation_id']} does not exist"
         return
+    result["msg"] = f"Annotation {am.existing.id} deleted"
     result["changed"] = True
     result["diff"] = {"before": am.existing.to_output(), "after": None}
     if not module.check_mode:
@@ -264,9 +255,20 @@ def setup_module_object():
         required_together=RestApiClient.required_together(),
         mutually_exclusive=RestApiClient.mutually_exclusive()
         + OrgResource.mutually_exclusive(),
-        required_if=[["state", "absent", ["annotation_id"]]],
+        required_if=[
+            ["state", "present", ["annotation_id", "text"], True],
+            ["state", "absent", ["annotation_id"]],
+        ],
     )
     AnnotationResource.validate(module)
+    params = module.params
+    if params["state"] is None:
+        module.fail_json(msg="state cannot be null.")
+    if params["annotation_id"] is None:
+        if params["state"] == "absent":
+            module.fail_json(msg="state=absent requires annotation_id.")
+        if params["text"] is None:
+            module.fail_json(msg="Creation requires text.")
     return module
 
 
