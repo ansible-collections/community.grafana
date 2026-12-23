@@ -1,0 +1,3 @@
+---
+bugfixes:
+  - grafana_team - changing ``email`` now updates an existing team instead of being ignored.

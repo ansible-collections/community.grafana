@@ -422,6 +422,10 @@ def main():
             grafana_iface.create_team(name, email)
             team = grafana_iface.get_team(name)
             changed = True
+        elif team.get("email") != email:
+            grafana_iface.update_team(team.get("id"), name, email)
+            team = grafana_iface.get_team(name)
+            changed = True
         if members is not None:
             cur_members = grafana_iface.get_team_members(team.get("id"))
             plan = diff_members(members, cur_members)
