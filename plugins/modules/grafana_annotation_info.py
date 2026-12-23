@@ -13,7 +13,7 @@ description:
   - Find Grafana annotations in one organization with the legacy HTTP API.
   - This module excludes alert annotations.
   - The account needs read access to the requested annotations.
-  - The module uses a 10-second request timeout. It retries temporary annotation request failures after one and two seconds.
+  - The module retries temporary annotation request failures after one and two seconds.
 extends_documentation_fragment:
   - community.grafana.rest_api_client
   - community.grafana.org_resource
@@ -107,11 +107,11 @@ annotations:
 """
 
 from ansible.module_utils.basic import AnsibleModule
-from ansible_collections.community.grafana.plugins.module_utils._annotation import (
-    annotation_argument_spec,
-    validate_annotation_params,
+from ansible_collections.community.grafana.plugins.module_utils.models._annotation import (
+    Annotation,
 )
 from ansible_collections.community.grafana.plugins.module_utils._arg_spec_fragments import (
+    AnnotationResource,
     RestApiClient,
     OrgResource,
 )
@@ -128,7 +128,7 @@ from ansible_collections.community.grafana.plugins.module_utils.api_clients._ann
 class AnnotationInfoModule(GrafanaRestModule):
     """Read annotations from one Grafana organization."""
 
-    def __init__(self, module):
+    def __init__(self, module: AnsibleModule):
         """Connect to the annotation API for the selected organization.
 
         Args:
@@ -145,13 +145,13 @@ class AnnotationInfoModule(GrafanaRestModule):
         """
         p = self.params
         if p["annotation_id"]:
-            row = self.api.get(p["annotation_id"])
-            return [row] if row else []
+            row = self.api.get_by_id(p["annotation_id"])
+            return [Annotation.from_response(row).to_output()] if row else []
         if p["time_from"] and p["time_from"] > p["time_to"]:
             self.module.fail_json(msg="time_from cannot follow time_to.")
         if p["limit"] and p["limit"] > MAX_RESULTS:
             self.module.fail_json(msg=f"limit cannot exceed {MAX_RESULTS}.")
-        return self.api.search(p)
+        return [Annotation.from_response(row).to_output() for row in self.api.search(p)]
 
 
 def setup_module_object():
@@ -171,21 +171,21 @@ def setup_module_object():
     )
     argument_spec = RestApiClient.argument_spec()
     argument_spec.update(OrgResource.argument_spec())
-    argument_spec.update(annotation_argument_spec())
+    argument_spec.update(AnnotationResource.argument_spec())
     argument_spec.update(
         time_from=dict(type="int"), time_to=dict(type="int"), limit=dict(type="int")
     )
     module = AnsibleModule(
         argument_spec=argument_spec,
         supports_check_mode=True,
-        required_by={"panel_id": ["dashboard_uid"]},
+        required_by=AnnotationResource.required_by(),
         required_together=RestApiClient.required_together()
         + [["time_from", "time_to"]],
         mutually_exclusive=RestApiClient.mutually_exclusive()
         + OrgResource.mutually_exclusive()
         + [["annotation_id", key] for key in filters],
     )
-    validate_annotation_params(module)
+    AnnotationResource.validate(module)
     return module
 
 

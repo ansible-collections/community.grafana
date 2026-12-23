@@ -158,3 +158,10 @@ class TestAnnotation(ModuleTestCase):
         )
         assert "time_end cannot precede time" in result["msg"]
         assert api.calls() == [("GET", PATH + "/1")]
+
+    def test_missing_after_write(self, api):
+        api.route("POST", PATH, dict(id=123))
+        api.route("GET", PATH + "/123", status=404)
+        result = run_module(main, grafana_args(text="test"), expect_success=False)
+        assert "123" in result["msg"]
+        assert len(api.sent("POST", PATH)) == 1

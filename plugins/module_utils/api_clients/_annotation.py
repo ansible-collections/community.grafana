@@ -4,116 +4,71 @@ from __future__ import absolute_import, division, print_function
 __metaclass__ = type
 
 from time import sleep
-from urllib.parse import quote, unquote, urlencode
+from urllib.parse import urlencode
 
-from ._client import GrafanaAPIError, GrafanaNotFoundError
+from ._api import GrafanaApi
+from ._client import GrafanaAPIError
+from ..models._annotation import correlation_tag
 
-PATH = "/api/annotations"
-PREFIX = "ansible_correlation:"
 MAX_RESULTS = 10000
 
 
-def correlation_tag(key):
-    """Encode an external key as a single Grafana tag value.
+class AnnotationAPI(GrafanaApi):
+    """Access annotations by numeric ID in the selected organization."""
 
-    Args:
-        key (str): The external event identifier.
+    LIST_PATH = "/api/annotations"
+    GET_BY_UID_PATH = "/api/annotations/"
 
-    Returns:
-        str: The reserved tag with a URL-encoded value.
-    """
-    return PREFIX + quote(key, safe="")
-
-
-def normalize(row):
-    """Convert a Grafana response into a record for both modules.
-
-    Args:
-        row (dict): A single annotation from Grafana.
-
-    Returns:
-        dict: The annotation with a separate correlation key and sorted tags.
-    """
-    tags = row.get("tags") or []
-    return dict(
-        id=row["id"],
-        text=row["text"],
-        time=row["time"],
-        time_end=row.get("timeEnd") or row["time"],
-        dashboard_uid=row.get("dashboardUID") or None,
-        panel_id=row.get("panelId") or None,
-        tags=sorted(set(t for t in tags if not t.startswith(PREFIX))),
-        correlation_key=next(
-            (unquote(t[len(PREFIX) :]) for t in tags if t.startswith(PREFIX)), None
-        ),
-    )
-
-
-class AnnotationAPI:
-    """Access the legacy Grafana annotation endpoints."""
-
-    def __init__(self, client):
-        """Use the existing authenticated Grafana connection.
+    @staticmethod
+    def _retry(operation, *args):
+        """Retry a read, update or deletion after a temporary failure.
 
         Args:
-            client (GrafanaClient): The client for the selected organization.
-        """
-        self.client = client
-
-    def _request(self, method, path, data=None):
-        """Send a request with bounded retries for transient failures.
-
-        Args:
-            method (str): The HTTP method.
-            path (str): The API path with any query parameters.
-            data (dict, optional): The request body.
+            operation: The API method to call.
+            args: Arguments for the method.
 
         Returns:
-            dict or list or None: The decoded response.
+            The decoded response.
 
         Raises:
-            GrafanaAPIError: The request failed or exhausted its retries.
+            GrafanaAPIError: A permanent error occurred or all attempts failed.
         """
-        # Grafana assigns the ID. A second POST can create a duplicate.
         for attempt in range(3):
             try:
-                return self.client.request(method, path, data=data)
+                return operation(*args)
             except GrafanaAPIError as exc:
-                if (
-                    method == "POST"
-                    or attempt == 2
-                    or exc.status not in (None, 429, 500, 502, 503, 504)
-                ):
+                if attempt == 2 or exc.status not in (None, 429, 500, 502, 503, 504):
                     raise
                 sleep(2**attempt)
 
-    def get(self, annotation_id):
-        """Read an annotation and resolve the dashboard UID when necessary.
+    def get_by_id(self, annotation_id: int):
+        """Read one annotation and resolve the dashboard UID if necessary.
 
         Args:
-            annotation_id (int): The ID that Grafana assigned.
+            annotation_id: The numeric ID that Grafana assigned.
 
         Returns:
-            dict or None: The normalized annotation or None for a missing ID.
+            The response or None if the annotation does not exist.
 
         Raises:
-            GrafanaAPIError: The ID identifies an alert or a request fails.
+            GrafanaAPIError: The ID identifies an alert or the request failed.
         """
-        try:
-            row = self._request("GET", f"{PATH}/{annotation_id}")
-        except GrafanaNotFoundError:
+        row = self._retry(self.get_by_uid, str(annotation_id))
+        if row is None:
             return None
         if row.get("alertId") or row.get("alertUID"):
             raise GrafanaAPIError("The ID refers to an alert annotation.")
         # Grafana 11 omits the dashboard UID on a lookup by ID.
         if row.get("dashboardId") and not row.get("dashboardUID"):
-            dashboards = self._request(
-                "GET", "/api/search?dashboardIds=%s" % row["dashboardId"]
+            dashboards = self._retry(
+                self.client.request,
+                "GET",
+                "/api/search?dashboardIds=%s" % row["dashboardId"],
             )
             row["dashboardUID"] = next(
                 (d["uid"] for d in dashboards if d["id"] == row["dashboardId"]), None
             )
-        return normalize(row)
+        return row
 
     def search(self, params):
         """Find annotations that match all supplied filters.
@@ -122,7 +77,7 @@ class AnnotationAPI:
             params (dict): Validated search options from the info module.
 
         Returns:
-            list: Normalized annotations in the order Grafana returned them.
+            list: Annotation responses in the order Grafana returned them.
 
         Raises:
             GrafanaAPIError: The request fails or the search exceeds the safety limit.
@@ -146,61 +101,36 @@ class AnnotationAPI:
         size = limit or 100
         while True:
             query["limit"] = size
-            rows = self._request("GET", PATH + "?" + urlencode(query, doseq=True))
+            rows = self._retry(
+                self.client.request,
+                "GET",
+                self.LIST_PATH + "?" + urlencode(query, doseq=True),
+            )
             if limit or len(rows) < size:
-                return [normalize(row) for row in rows]
+                return rows
             if size > MAX_RESULTS:
                 raise GrafanaAPIError(
                     "More than 10000 annotations match. Narrow the search or set limit."
                 )
             size = min(size * 2, MAX_RESULTS + 1)
 
-    def save(self, desired):
-        """Create or update an annotation and read back the saved record.
+    def update(self, annotation_id: int, payload: dict):
+        """Update the writable fields with PATCH.
 
         Args:
-            desired (dict): The complete annotation. An ID selects an update.
+            annotation_id: The numeric ID of the annotation.
+            payload: The fields to update.
 
         Returns:
-            dict: The normalized annotation with its Grafana ID.
-
-        Raises:
-            GrafanaAPIError: The write fails or the saved record cannot be read.
+            The response from Grafana.
         """
-        data = dict(
-            text=desired["text"],
-            time=desired["time"],
-            timeEnd=desired["time_end"],
-            tags=list(desired["tags"]),
-        )
-        if desired["correlation_key"]:
-            data["tags"].append(correlation_tag(desired["correlation_key"]))
-        if "id" in desired:
-            annotation_id = desired["id"]
-            self._request("PATCH", f"{PATH}/{annotation_id}", data)
-        else:
-            if desired["dashboard_uid"]:
-                data["dashboardUID"] = desired["dashboard_uid"]
-            if desired["panel_id"]:
-                data["panelId"] = desired["panel_id"]
-            annotation_id = self._request("POST", PATH, data)["id"]
-        saved = self.get(annotation_id)
-        if not saved:
-            raise GrafanaAPIError(
-                f"Cannot read annotation {annotation_id} after saving it."
-            )
-        return saved
+        path = self._format_path("GET_BY_UID_PATH", str(annotation_id))
+        return self._retry(self.client.request, "PATCH", path, payload)
 
-    def delete(self, annotation_id):
-        """Delete an annotation and tolerate concurrent deletion.
+    def delete(self, annotation_id: int):
+        """Delete one annotation and tolerate concurrent deletion.
 
         Args:
-            annotation_id (int): The ID of the annotation to remove.
-
-        Raises:
-            GrafanaAPIError: Grafana returns an error other than a missing ID.
+            annotation_id: The numeric ID of the annotation.
         """
-        try:
-            self._request("DELETE", f"{PATH}/{annotation_id}")
-        except GrafanaNotFoundError:
-            pass
+        return self._retry(super().delete, str(annotation_id))
