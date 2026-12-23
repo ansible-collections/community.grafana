@@ -148,6 +148,18 @@ def test_matches(model, folder_uid, same):
     assert existing.matches(other) is same
 
 
+def test_comparable_state():
+    dashboard = existing_dashboard()
+
+    assert dashboard.comparable_state() == ("infra", {"uid": "abc", "title": "Nodes"})
+
+
+def test_diff_is_the_output():
+    dashboard = existing_dashboard()
+
+    assert dashboard.to_diff() == dashboard.to_output()
+
+
 def test_update_replaces_the_whole_model():
     existing = Dashboard(
         {"dashboard": {"uid": "abc", "id": 7, "title": "Old", "tags": ["x"]}}

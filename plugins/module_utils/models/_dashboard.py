@@ -16,15 +16,14 @@ __metaclass__ = type
 
 from typing import Optional
 
-# Fields of the dashboard JSON that Grafana manages.
-MANAGED_FIELDS = ("id", "version")
+from ._model import GrafanaModel
 
 # The uid Grafana's search accepts for the root ("General") folder. Dashboards
 # report "" instead, see Dashboard.folder_uid.
 ROOT_FOLDER_UID = "general"
 
 
-class Dashboard:
+class Dashboard(GrafanaModel):
     """
     A dashboard in the shape Grafana returns it, from one of two places:
 
@@ -37,6 +36,10 @@ class Dashboard:
     Which one it is is told from the "dashboard" key.
     """
 
+    # The dashboard JSON can have any field, so the fields Grafana sets are
+    # listed instead of the ones a save writes.
+    MANAGED_FIELDS = ("id", "version")
+
     def __init__(self, response: dict):
         """
         Wrap a response from Grafana.
@@ -45,7 +48,7 @@ class Dashboard:
             response: A lookup by uid, {"dashboard": ..., "meta": ...}, or a
                 search result.
         """
-        self.response = response
+        super().__init__(response)
         self.full = "dashboard" in response
 
     @property
@@ -63,11 +66,11 @@ class Dashboard:
         return (self.response.get("meta") or {}) if self.full else self.response
 
     @property
-    def uid(self):
+    def fields(self):
         """
-        The uid of the dashboard, or None if it has none yet.
+        The dashboard JSON, or the fields of a search result. Same as model.
         """
-        return self.model.get("uid")
+        return self.model
 
     @property
     def id(self):
@@ -105,38 +108,15 @@ class Dashboard:
         uid = self.meta.get("folderUid") or ""
         return "" if uid == ROOT_FOLDER_UID else uid
 
-    def matches(self, other: "Dashboard"):
+    def comparable_state(self):
         """
-        Check whether saving one dashboard over the other would change nothing.
-
-        Args:
-            other: The dashboard to compare with, usually the existing one.
-
-        Returns:
-            True if both have the same dashboard JSON, apart from the fields
-            Grafana manages, and are in the same folder.
-        """
-        return self._comparable() == other._comparable()
-
-    def _comparable(self):
-        """
-        Get what matches compares.
+        Get the parts of the dashboard that a save writes.
 
         Returns:
             A tuple of the folder uid and the dashboard JSON without the fields
             Grafana manages.
         """
-        model = {k: v for k, v in self.model.items() if k not in MANAGED_FIELDS}
-        return self.folder_uid, model
-
-    def to_dict(self):
-        """
-        Get the response this dashboard wraps.
-
-        Returns:
-            The response, as given to the constructor.
-        """
-        return self.response
+        return self.folder_uid, self.writable_values()
 
     def to_output(self):
         """
