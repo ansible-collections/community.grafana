@@ -64,7 +64,7 @@ options:
     description: End time in Unix milliseconds. Set this value equal to O(time) for a point event.
 notes:
   - Grant read access and the create, write or delete permission for the requested operation.
-  - The module uses a 10-second request timeout. It retries temporary read, update and delete failures after one and two seconds.
+  - The module retries temporary read, update and delete failures after one and two seconds.
 """
 
 EXAMPLES = """
@@ -133,14 +133,16 @@ annotation:
       returned: always
 """
 
-from time import time
-
 from ansible.module_utils.basic import AnsibleModule
-from ansible_collections.community.grafana.plugins.module_utils._annotation import (
-    annotation_argument_spec,
-    validate_annotation_params,
+from ansible_collections.community.grafana.plugins.module_utils.models._annotation import (
+    Annotation,
+    DesiredAnnotation,
+)
+from ansible_collections.community.grafana.plugins.module_utils.models._comparison import (
+    matches,
 )
 from ansible_collections.community.grafana.plugins.module_utils._arg_spec_fragments import (
+    AnnotationResource,
     RestApiClient,
     OrgResource,
 )
@@ -156,7 +158,7 @@ from ansible_collections.community.grafana.plugins.module_utils.api_clients._ann
 class AnnotationModule(GrafanaRestModule):
     """Manage one Grafana annotation by ID."""
 
-    def __init__(self, module):
+    def __init__(self, module: AnsibleModule):
         """Connect to the annotation API for the selected organization.
 
         Args:
@@ -165,99 +167,79 @@ class AnnotationModule(GrafanaRestModule):
         super().__init__(module)
         self.api = AnnotationAPI(self.client)
 
-    def _new_annotation(self):
-        """Build a new annotation with a default start time and no ID.
-
-        Returns:
-            dict: A point annotation unless the caller supplies a later end time.
-        """
-        params = self.params
-        if not params["text"]:
-            self.module.fail_json(msg="Creation requires text.")
-
-        start = params["time"] or int(time() * 1000)
-        return {
-            "dashboard_uid": params["dashboard_uid"],
-            "panel_id": params["panel_id"],
-            "text": params["text"],
-            "tags": params["tags"] or [],
-            "correlation_key": params["correlation_key"],
-            "time": start,
-            "time_end": params["time_end"] or start,
-        }
-
-    def _updated_annotation(self, current):
-        """Apply only the supplied changes to a copy of the annotation.
-
-        When the start time changes, a point stays a point. A region keeps
-        its end time unless the caller supplies a new one.
-
-        Args:
-            current (dict): The normalized annotation from Grafana.
-
-        Returns:
-            dict: The updated annotation with its original ID and location.
-        """
-        for field in ("dashboard_uid", "panel_id"):
-            value = self.params[field]
-            if value is not None and value != current[field]:
-                self.module.fail_json(
-                    msg=f"Cannot change {field} on an existing annotation."
-                )
-
-        updated = current.copy()
-        for field in ("text", "tags", "correlation_key", "time", "time_end"):
-            if self.params[field] is not None:
-                updated[field] = self.params[field]
-
-        if current["time"] == current["time_end"] and self.params["time_end"] is None:
-            updated["time_end"] = updated["time"]
-        return updated
-
-    def desired(self, current):
-        """Build the requested annotation and validate its time range.
-
-        Args:
-            current (dict or None): The existing annotation or None for creation.
-
-        Returns:
-            dict: The annotation to compare with the current state.
-        """
-        if current is None:
-            result = self._new_annotation()
-        else:
-            result = self._updated_annotation(current)
-
-        if result["time_end"] < result["time"]:
-            self.module.fail_json(msg="time_end cannot precede time.")
-        return result
-
-    def run(self):
-        """Apply the requested state or predict the result in check mode.
-
-        Returns:
-            dict: The change status, resulting annotation and any differences.
-        """
         annotation_id = self.params["annotation_id"]
-        before = self.api.get(annotation_id) if annotation_id else None
-        present = self.params["state"] == "present"
-        if present and annotation_id and before is None:
-            self.module.fail_json(msg=f"Annotation {annotation_id} does not exist.")
+        row = self.api.get_by_id(annotation_id) if annotation_id else None
+        self.existing = Annotation.from_response(row) if row else None
+        self.desired = DesiredAnnotation(self.params)
 
-        after = self.desired(before) if present else None
-        changed, diff = self.compare_states(before, after)
-        if changed and not self.module.check_mode:
-            if present:
-                after = self.api.save(after)
-                # Include the ID and any other values that Grafana assigned.
-                changed, diff = self.compare_states(before, after)
-            else:
-                self.api.delete(annotation_id)
+    def save(self, annotation: Annotation):
+        """Save an annotation and read the values that Grafana assigned.
 
-        result = dict(changed=changed, annotation=after)
-        if changed:
-            result["diff"] = diff
-        return result
+        Args:
+            annotation: The predicted annotation.
+
+        Returns:
+            The saved Annotation.
+        """
+        annotation_id = annotation.id
+        if annotation_id is None:
+            response = self.api.create(annotation.to_payload())
+            annotation_id = response["id"]
+        else:
+            self.api.update(annotation_id, annotation.to_payload())
+        saved = self.api.get_by_id(annotation_id)
+        if saved is None:
+            self.module.fail_json(
+                msg=f"Cannot read annotation {annotation_id} after saving it."
+            )
+        return Annotation.from_response(saved)
+
+
+def do_present_state(am: AnnotationModule, result: dict, module: AnsibleModule):
+    """Create or update an annotation, or predict the change in check mode.
+
+    Args:
+        am: The annotation module with the existing and desired states.
+        result: The module result to update.
+        module: The Ansible module.
+    """
+    existing = am.existing
+    annotation_id = am.params["annotation_id"]
+    if annotation_id and existing is None:
+        module.fail_json(msg=f"Annotation {annotation_id} does not exist.")
+    try:
+        updated = am.desired.update(existing)
+    except ValueError as error:
+        module.fail_json(msg=str(error))
+
+    if existing and matches(existing, updated):
+        result["annotation"] = existing.to_output()
+        return
+
+    saved = updated if module.check_mode else am.save(updated)
+    result["changed"] = True
+    result["annotation"] = saved.to_output()
+    result["diff"] = {
+        "before": existing.to_output() if existing else None,
+        "after": result["annotation"],
+    }
+
+
+def do_absent_state(am: AnnotationModule, result: dict, module: AnsibleModule):
+    """Delete an existing annotation unless the task uses check mode.
+
+    Args:
+        am: The annotation module with the existing state.
+        result: The module result to update.
+        module: The Ansible module.
+    """
+    result["annotation"] = None
+    if am.existing is None:
+        return
+    result["changed"] = True
+    result["diff"] = {"before": am.existing.to_output(), "after": None}
+    if not module.check_mode:
+        am.api.delete(am.existing.id)
 
 
 def setup_module_object():
@@ -268,7 +250,7 @@ def setup_module_object():
     """
     argument_spec = RestApiClient.argument_spec()
     argument_spec.update(OrgResource.argument_spec())
-    argument_spec.update(annotation_argument_spec())
+    argument_spec.update(AnnotationResource.argument_spec())
     argument_spec.update(
         state=dict(type="str", choices=["present", "absent"], default="present"),
         text=dict(type="str"),
@@ -278,13 +260,13 @@ def setup_module_object():
     module = AnsibleModule(
         argument_spec=argument_spec,
         supports_check_mode=True,
-        required_by={"panel_id": ["dashboard_uid"]},
+        required_by=AnnotationResource.required_by(),
         required_together=RestApiClient.required_together(),
         mutually_exclusive=RestApiClient.mutually_exclusive()
         + OrgResource.mutually_exclusive(),
         required_if=[["state", "absent", ["annotation_id"]]],
     )
-    validate_annotation_params(module)
+    AnnotationResource.validate(module)
     return module
 
 
@@ -292,7 +274,12 @@ def main():
     """Run the annotation task and report its result to Ansible."""
     module = setup_module_object()
     with handle_api_errors(module):
-        result = AnnotationModule(module).run()
+        result = {"changed": False}
+        am = AnnotationModule(module)
+        if module.params["state"] == "present":
+            do_present_state(am, result, module)
+        else:
+            do_absent_state(am, result, module)
     module.exit_json(**result)
 
 

@@ -31,7 +31,7 @@ def test_dashboard_uid(api, annotations):
         dict(id=3, text="hello", time=1, dashboardId=7, dashboardUID=None),
     )
     api.route("GET", "/api/search?dashboardIds=7", [dict(id=7, uid="abc")])
-    assert annotations.get(3)["dashboard_uid"] == "abc"
+    assert annotations.get_by_id(3)["dashboardUID"] == "abc"
     assert api.requests[0].headers["Authorization"] == "Bearer token"
 
 
@@ -48,7 +48,7 @@ def test_retries(api, annotations, mocker, status):
     sleep = mocker.patch.object(_annotation, "sleep")
     api.route("GET", "/api/annotations/3", status=status)
     with pytest.raises(GrafanaAPIError):
-        annotations.get(3)
+        annotations.get_by_id(3)
     assert len(api.requests) == 3
     assert sleep.call_args_list == [mocker.call(1), mocker.call(2)]
 
@@ -57,7 +57,7 @@ def test_retries(api, annotations, mocker, status):
 def test_denied(api, annotations, status):
     api.route("GET", "/api/annotations/3", status=status)
     with pytest.raises(GrafanaAPIError) as error:
-        annotations.get(3)
+        annotations.get_by_id(3)
     assert error.value.status == status
     assert len(api.requests) == 1
 
@@ -67,24 +67,14 @@ def test_create_timeout(annotations, mocker):
         annotations.client._request, "open", side_effect=OSError("timeout")
     )
     with pytest.raises(GrafanaAPIError, match="timeout"):
-        annotations.save(
-            dict(
-                time=1,
-                time_end=1,
-                text="hello",
-                tags=[],
-                correlation_key=None,
-                dashboard_uid=None,
-                panel_id=None,
-            )
-        )
+        annotations.create({"text": "hello", "time": 1})
     assert request.call_count == 1
 
 
 def test_alert_annotation(api, annotations):
     api.route("GET", "/api/annotations/1", dict(id=1, alertUID="some-alert"))
     with pytest.raises(GrafanaAPIError, match="alert annotation"):
-        annotations.get(1)
+        annotations.get_by_id(1)
 
 
 def test_delete_race(api, annotations):
@@ -100,21 +90,3 @@ def test_search_overflow(api, annotations, mocker):
     api.route("GET", path + "101", [{}] * 101)
     with pytest.raises(GrafanaAPIError, match="Narrow the search"):
         annotations.search({})
-
-
-def test_missing_after_write(api, annotations):
-    api.route("POST", "/api/annotations", dict(id=123))
-    api.route("GET", "/api/annotations/123", status=404)
-    with pytest.raises(GrafanaAPIError, match="123"):
-        annotations.save(
-            dict(
-                time=1,
-                time_end=1,
-                text="hello",
-                tags=[],
-                correlation_key=None,
-                dashboard_uid=None,
-                panel_id=None,
-            )
-        )
-    assert len(api.sent("POST", "/api/annotations")) == 1
