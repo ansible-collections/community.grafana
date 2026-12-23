@@ -365,6 +365,22 @@ class TestGrafanaTeamWorkflow(ModuleTestCase):
         assert result["changed"] is False
         assert result["team"]["members"] == ["a@test.com"]
 
+    def test_email_updated(self, api):
+        new_team = dict(TEAM, email="new@test.com")
+        api.route("GET", SEARCH, ONE_TEAM)
+        api.route("GET", SEARCH, {"totalCount": 1, "teams": [new_team]})
+        api.route("PUT", "/api/teams/2", {"message": "Team updated"})
+        api.route("GET", MEMBERS, members_resp("a@test.com"))
+
+        result = run_module(grafana_team.main, dict(TEAM_ARGS, email="new@test.com"))
+
+        assert result["changed"] is True
+        assert result["team"] == dict(new_team, members=["a@test.com"])
+        assert api.sent("PUT", "/api/teams/2")[0].body == {
+            "email": "new@test.com",
+            "name": "MyTestTeam",
+        }
+
     def test_members_added_without_enforce(self, api):
         api.route("GET", SEARCH, ONE_TEAM)
         api.route("GET", MEMBERS, members_resp("b@test.com", "c@test.com"))
