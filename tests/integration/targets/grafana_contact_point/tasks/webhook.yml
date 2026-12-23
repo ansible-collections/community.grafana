@@ -48,7 +48,6 @@
     name: webhook
     type: webhook
     webhook_url: https://example-update.org
-    enforce_secure_data: true
 
 - name: Show update webhook contact point result
   ansible.builtin.debug:

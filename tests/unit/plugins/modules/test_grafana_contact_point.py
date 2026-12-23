@@ -217,7 +217,11 @@ class TestGrafanaContactPointModule(ModuleTestCase):
 
         result = run_module(
             grafana_contact_point.main,
-            webhook_args(webhook_url="https://new.example.com", webhook_password="pw"),
+            webhook_args(
+                webhook_url="https://new.example.com",
+                webhook_password="pw",
+                enforce_secure_data=False,
+            ),
         )
 
         settings = api.sent("PUT", CP_PATH + "/webhook")[0].body["settings"]
@@ -226,16 +230,14 @@ class TestGrafanaContactPointModule(ModuleTestCase):
         assert result["changed"] is False
         assert "diff" not in result
 
-    def test_update_enforce_secure_data(self, patch_fetch_url):
+    def test_update_sends_secrets_by_default(self, patch_fetch_url):
         api = fake_grafana([WEBHOOK_CP], [WEBHOOK_CP])
         api.route("PUT", CP_PATH + "/webhook", status=202)
         patch_fetch_url(api)
 
         result = run_module(
             grafana_contact_point.main,
-            webhook_args(
-                webhook_url="https://new.example.com", enforce_secure_data=True
-            ),
+            webhook_args(webhook_url="https://new.example.com"),
         )
 
         settings = api.sent("PUT", CP_PATH + "/webhook")[0].body["settings"]

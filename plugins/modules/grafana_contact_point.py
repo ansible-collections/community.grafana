@@ -38,14 +38,15 @@ options:
     description:
       - Grafana stores some settings, such as URLs, tokens and passwords, as secrets and
         returns them as C([REDACTED]), so the module cannot compare them.
-      - By default, a secret that is already set on the contact point is not updated,
-        Grafana keeps the stored value. Secrets that are not set yet are always sent.
-      - Set to V(true) to send every secret. The task then reports C(changed=true)
+      - By default, every secret is sent. The task then reports C(changed=true)
         whenever it sends a secret that was already set.
+      - Set to V(false) to not update secrets that are already set on the contact
+        point, Grafana keeps the stored value. Secrets that are not set yet are
+        always sent.
       - Which settings are secrets depends on the contact point type and the Grafana
         version.
     type: bool
-    default: false
+    default: true
     version_added: 3.1.0
   include_image:
     description:
@@ -1157,7 +1158,7 @@ def main():
     argument_spec.update(
         # general arguments
         disable_resolve_message=dict(type="bool", default=False),
-        enforce_secure_data=dict(type="bool", default=False),
+        enforce_secure_data=dict(type="bool", default=True),
         include_image=dict(type="bool", default=False),
         name=dict(type="str"),
         org_id=dict(type="int", default=1),

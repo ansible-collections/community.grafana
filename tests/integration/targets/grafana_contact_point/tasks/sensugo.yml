@@ -51,7 +51,6 @@
     type: sensugo
     sensugo_url: https://example-update.org
     sensugo_api_key: testapikey-update
-    enforce_secure_data: true
 
 - name: Show update sensugo contact point result
   ansible.builtin.debug:

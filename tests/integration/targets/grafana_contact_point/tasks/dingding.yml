@@ -48,7 +48,6 @@
     name: dingding
     type: dingding
     dingding_url: https://example-update.org
-    enforce_secure_data: true
 
 - name: Show update dingding contact point result
   ansible.builtin.debug:

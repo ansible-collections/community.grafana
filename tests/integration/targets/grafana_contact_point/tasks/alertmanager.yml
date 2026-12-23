@@ -48,7 +48,6 @@
     name: alertmanager
     type: alertmanager
     alertmanager_url: https://example-update.org
-    enforce_secure_data: true
 
 - name: Show update alertmanager contact point result
   ansible.builtin.debug:
