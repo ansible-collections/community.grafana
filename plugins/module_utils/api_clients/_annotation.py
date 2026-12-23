@@ -4,6 +4,7 @@ from __future__ import absolute_import, division, print_function
 __metaclass__ = type
 
 from time import sleep
+from typing import Union
 from urllib.parse import urlencode
 
 from ._api import GrafanaApi
@@ -114,23 +115,23 @@ class AnnotationAPI(GrafanaApi):
                 )
             size = min(size * 2, MAX_RESULTS + 1)
 
-    def update(self, annotation_id: int, payload: dict):
+    def update(self, uid: Union[str, int], payload: dict):
         """Update the writable fields with PATCH.
 
         Args:
-            annotation_id: The numeric ID of the annotation.
+            uid: The numeric ID of the annotation.
             payload: The fields to update.
 
         Returns:
             The response from Grafana.
         """
-        path = self._format_path("GET_BY_UID_PATH", str(annotation_id))
+        path = self._format_path("GET_BY_UID_PATH", str(uid))
         return self._retry(self.client.request, "PATCH", path, payload)
 
-    def delete(self, annotation_id: int):
+    def delete(self, uid: Union[str, int]):
         """Delete one annotation and tolerate concurrent deletion.
 
         Args:
-            annotation_id: The numeric ID of the annotation.
+            uid: The numeric ID of the annotation.
         """
-        return self._retry(super().delete, str(annotation_id))
+        return self._retry(super().delete, str(uid))
