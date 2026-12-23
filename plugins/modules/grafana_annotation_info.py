@@ -17,29 +17,12 @@ description:
 extends_documentation_fragment:
   - community.grafana.rest_api_client
   - community.grafana.org_resource
+  - community.grafana.annotation_resource
 options:
   annotation_id:
-    type: int
-    description:
-      - The numeric ID that Grafana assigns to an annotation.
-      - Use this option alone without search filters.
-  dashboard_uid:
-    type: str
-    description: The unique identifier of the dashboard.
-  panel_id:
-    type: int
-    description: The panel ID. This option requires O(dashboard_uid).
+    description: The numeric annotation ID. Use this option alone without search filters.
   tags:
-    type: list
-    elements: str
-    description:
-      - Use plain tags or C(key:value) pairs with one colon.
-      - All specified tags must match.
-  correlation_key:
-    type: str
-    description:
-      - The external event identifier. The module uses a reserved C(ansible_correlation:) tag with a URL-encoded value.
-      - The identifier is public. Do not include secrets.
+    description: All specified tags must match. Use plain tags or C(key:value) pairs with one colon.
   time_from:
     type: int
     description: Start of the search interval in Unix milliseconds. Requires O(time_to).
@@ -147,10 +130,6 @@ class AnnotationInfoModule(GrafanaRestModule):
         if p["annotation_id"]:
             row = self.api.get_by_id(p["annotation_id"])
             return [Annotation.from_response(row).to_output()] if row else []
-        if p["time_from"] and p["time_from"] > p["time_to"]:
-            self.module.fail_json(msg="time_from cannot follow time_to.")
-        if p["limit"] and p["limit"] > MAX_RESULTS:
-            self.module.fail_json(msg=f"limit cannot exceed {MAX_RESULTS}.")
         return [Annotation.from_response(row).to_output() for row in self.api.search(p)]
 
 
@@ -186,6 +165,13 @@ def setup_module_object():
         + [["annotation_id", key] for key in filters],
     )
     AnnotationResource.validate(module)
+    start, end = module.params["time_from"], module.params["time_to"]
+    if (start is None) != (end is None):
+        module.fail_json(msg="time_from and time_to must both have values.")
+    if start is not None and start > end:
+        module.fail_json(msg="time_from cannot follow time_to.")
+    if (module.params["limit"] or 0) > MAX_RESULTS:
+        module.fail_json(msg=f"limit cannot exceed {MAX_RESULTS}.")
     return module
 
 

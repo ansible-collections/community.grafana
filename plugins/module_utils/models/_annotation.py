@@ -45,13 +45,15 @@ def correlation_tag(key):
 class Annotation:
     """An annotation as Grafana returns it or as a task predicts it."""
 
-    def __init__(self, fields: dict):
+    def __init__(self, fields: dict, correlation_tags=None):
         """Store normalized fields for comparison and output.
 
         Args:
             fields: The annotation in the format that both modules return.
+            correlation_tags: Original reserved tags from Grafana.
         """
         self.fields = fields
+        self.correlation_tags = correlation_tags or []
 
     @property
     def id(self):
@@ -69,6 +71,7 @@ class Annotation:
             An annotation with sorted tags and a separate correlation key.
         """
         tags = row.get("tags") or []
+        reserved = [tag for tag in tags if tag.startswith(PREFIX)]
         result = dict(
             text=row["text"],
             time=row["time"],
@@ -76,11 +79,9 @@ class Annotation:
             dashboard_uid=row.get("dashboardUID") or None,
             panel_id=row.get("panelId") or None,
             tags=sorted(set(t for t in tags if not t.startswith(PREFIX))),
-            correlation_key=next(
-                (unquote(t[len(PREFIX) :]) for t in tags if t.startswith(PREFIX)), None
-            ),
+            correlation_key=unquote(reserved[0][len(PREFIX) :]) if reserved else None,
         )
-        return cls(dict(result, id=row["id"]))
+        return cls(dict(result, id=row["id"]), reserved)
 
     def to_output(self):
         """Return the normalized fields for the module result or diff."""
@@ -90,23 +91,33 @@ class Annotation:
         """Return the normalized annotation fields for comparison."""
         return self.fields
 
-    def to_payload(self):
-        """Build a request body for creation or update.
+    def to_payload(self, existing=None):
+        """Build a creation request or a partial update.
+
+        Args:
+            existing: The original annotation, or None for creation.
 
         Returns:
-            The writable fields. Only creation can set the dashboard and panel.
+            All fields for creation or only the changed fields for an update.
         """
+        before = existing.fields if existing else {}
         fields = self.fields
-        tags = list(fields["tags"])
-        if fields["correlation_key"]:
-            tags.append(correlation_tag(fields["correlation_key"]))
-        payload = dict(
-            text=fields["text"],
-            time=fields["time"],
-            timeEnd=fields["time_end"],
-            tags=tags,
-        )
-        if self.id is None:
+        payload = {}
+        for name, key in (("text", "text"), ("time", "time"), ("time_end", "timeEnd")):
+            if fields[name] != before.get(name):
+                payload[key] = fields[name]
+
+        key_changed = fields["correlation_key"] != before.get("correlation_key")
+        if key_changed or fields["tags"] != before.get("tags"):
+            tags = list(fields["tags"])
+            if existing and not key_changed:
+                # Grafana replaces the entire tag list on a tag update.
+                tags.extend(existing.correlation_tags)
+            elif fields["correlation_key"]:
+                tags.append(correlation_tag(fields["correlation_key"]))
+            payload["tags"] = tags
+
+        if existing is None:
             if fields["dashboard_uid"]:
                 payload["dashboardUID"] = fields["dashboard_uid"]
             if fields["panel_id"]:
@@ -132,9 +143,6 @@ class DesiredAnnotation:
             dict: A point annotation unless the caller supplies a later end time.
         """
         params = self.params
-        if not params["text"]:
-            raise ValueError("Creation requires text.")
-
         start = params["time"] or int(time() * 1000)
         return {
             "dashboard_uid": params["dashboard_uid"],
@@ -182,7 +190,7 @@ class DesiredAnnotation:
             The Annotation to compare with the current state.
 
         Raises:
-            ValueError: A required field is missing or the update is invalid.
+            ValueError: The location or time range is invalid.
         """
         if existing is None:
             result = self._new_annotation()

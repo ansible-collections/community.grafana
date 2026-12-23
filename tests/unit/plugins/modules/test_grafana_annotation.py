@@ -53,7 +53,8 @@ class TestAnnotation(ModuleTestCase):
         assert result["changed"]
         assert result["diff"]["before"]["text"] == "Deploy"
         assert result["annotation"]["text"] == "Done"
-        assert api.requests[1].body["tags"] == ["a", "b", "ansible_correlation:run%3A1"]
+        assert api.requests[1].body == {"text": "Done"}
+        assert result["msg"] == "Annotation 1 updated"
 
     @pytest.mark.parametrize(
         "params",
@@ -86,6 +87,9 @@ class TestAnnotation(ModuleTestCase):
         [
             {},
             dict(state="absent"),
+            dict(state="absent", annotation_id=None),
+            dict(text=None, org_name="missing"),
+            dict(text="Create", panel_id=1, dashboard_uid=None),
             dict(text=" "),
             dict(text="x", panel_id=1),
             dict(text="x", time=2, time_end=1),

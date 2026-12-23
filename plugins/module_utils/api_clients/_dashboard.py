@@ -31,6 +31,20 @@ class DashboardAPI(GrafanaApi):
     # 5000 is the most Grafana's search returns in one page.
     PAGE_SIZE = 5000
 
+    def get_uid_by_id(self, dashboard_id: int):
+        """Resolve a numeric dashboard ID in the active organization.
+
+        Args:
+            dashboard_id: The numeric dashboard ID.
+
+        Returns:
+            The matching UID or None if the search has no exact match.
+        """
+        hits = (
+            self.client.request("GET", f"/api/search?dashboardIds={dashboard_id}") or []
+        )
+        return next((hit["uid"] for hit in hits if hit["id"] == dashboard_id), None)
+
     def search_dashboards(
         self,
         query: Optional[str] = None,

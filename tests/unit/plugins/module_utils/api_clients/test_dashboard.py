@@ -269,3 +269,15 @@ class TestFolderFind:
 
         with pytest.raises(GrafanaAPIError, match="'ops' does not exist"):
             folders.find("ops")
+
+
+def test_get_uid_by_id(api, client):
+    api.route(
+        "GET",
+        "/api/search?dashboardIds=7",
+        [dict(id=8, uid="other"), dict(id=7, uid="target")],
+    )
+    api.route("GET", "/api/search?dashboardIds=9", [])
+    dashboards = DashboardAPI(client)
+    assert dashboards.get_uid_by_id(7) == "target"
+    assert dashboards.get_uid_by_id(9) is None
