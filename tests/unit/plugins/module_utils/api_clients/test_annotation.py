@@ -45,7 +45,7 @@ def test_search_limit(api, annotations):
 
 @pytest.mark.parametrize("status", [429, 500, 502, 503, 504])
 def test_retries(api, annotations, mocker, status):
-    sleep = mocker.patch.object(_annotation, "sleep")
+    sleep = mocker.patch("ansible.module_utils.api.time.sleep")
     api.route("GET", "/api/annotations/3", status=status)
     with pytest.raises(GrafanaAPIError):
         annotations.get_by_id(3)

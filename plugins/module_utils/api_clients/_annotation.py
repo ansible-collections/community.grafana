@@ -3,15 +3,29 @@ from __future__ import absolute_import, division, print_function
 
 __metaclass__ = type
 
-from time import sleep
 from typing import Union
 from urllib.parse import urlencode
 
+from ansible.module_utils.api import retry_with_delays_and_condition
+
 from ._api import GrafanaApi
+from ._dashboard import DashboardAPI
 from ._client import GrafanaAPIError
 from ..models._annotation import correlation_tag
 
 MAX_RESULTS = 10000
+
+
+def _temporary_error(error):
+    """Return True for connection failures and temporary HTTP errors."""
+    return isinstance(error, GrafanaAPIError) and error.status in (
+        None,
+        429,
+        500,
+        502,
+        503,
+        504,
+    )
 
 
 class AnnotationAPI(GrafanaApi):
@@ -21,6 +35,7 @@ class AnnotationAPI(GrafanaApi):
     GET_BY_UID_PATH = "/api/annotations/"
 
     @staticmethod
+    @retry_with_delays_and_condition((1, 2), should_retry_error=_temporary_error)
     def _retry(operation, *args):
         """Retry a read, update or deletion after a temporary failure.
 
@@ -34,13 +49,7 @@ class AnnotationAPI(GrafanaApi):
         Raises:
             GrafanaAPIError: A permanent error occurred or all attempts failed.
         """
-        for attempt in range(3):
-            try:
-                return operation(*args)
-            except GrafanaAPIError as exc:
-                if attempt == 2 or exc.status not in (None, 429, 500, 502, 503, 504):
-                    raise
-                sleep(2**attempt)
+        return operation(*args)
 
     def get_by_id(self, annotation_id: int):
         """Read one annotation and resolve the dashboard UID if necessary.
@@ -61,13 +70,8 @@ class AnnotationAPI(GrafanaApi):
             raise GrafanaAPIError("The ID refers to an alert annotation.")
         # Grafana 11 omits the dashboard UID on a lookup by ID.
         if row.get("dashboardId") and not row.get("dashboardUID"):
-            dashboards = self._retry(
-                self.client.request,
-                "GET",
-                "/api/search?dashboardIds=%s" % row["dashboardId"],
-            )
-            row["dashboardUID"] = next(
-                (d["uid"] for d in dashboards if d["id"] == row["dashboardId"]), None
+            row["dashboardUID"] = self._retry(
+                DashboardAPI(self.client).get_uid_by_id, row["dashboardId"]
             )
         return row
 
@@ -92,7 +96,7 @@ class AnnotationAPI(GrafanaApi):
         ):
             if params.get(key) is not None:
                 query[field] = params[key]
-        tags = sorted(set(params.get("tags") or []))
+        tags = list(params.get("tags") or [])
         if params.get("correlation_key"):
             tags.append(correlation_tag(params["correlation_key"]))
         query["tags"] = tags

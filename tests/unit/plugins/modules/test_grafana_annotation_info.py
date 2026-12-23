@@ -43,6 +43,8 @@ class TestAnnotationInfo(ModuleTestCase):
         "params",
         [
             dict(time_from=1),
+            dict(time_from=1, time_to=None),
+            dict(time_from=None, time_to=2),
             dict(time_from=2, time_to=1),
             dict(limit=0),
             dict(limit=10001),

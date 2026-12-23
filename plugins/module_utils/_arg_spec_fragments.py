@@ -133,6 +133,8 @@ class AnnotationResource:
         for field in ("dashboard_uid", "text", "correlation_key"):
             if p.get(field) is not None and not p[field].strip():
                 module.fail_json(msg=f"{field} cannot be empty")
+        if p["panel_id"] is not None and p["dashboard_uid"] is None:
+            module.fail_json(msg="panel_id requires dashboard_uid.")
         if p["tags"] is not None:
             from .models._annotation import normalize_tags
 
