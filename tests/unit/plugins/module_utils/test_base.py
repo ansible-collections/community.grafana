@@ -7,6 +7,25 @@ import pytest
 from ansible_collections.community.grafana.plugins.module_utils import base
 
 
+@pytest.mark.parametrize(
+    "info, expected",
+    [
+        pytest.param(
+            {"body": b'{"message": "taken"}'}, {"message": "taken"}, id="json"
+        ),
+        pytest.param({"body": b"Bad Gateway"}, "Bad Gateway", id="text"),
+        pytest.param(
+            {"body": b"", "msg": "HTTP Error 500"}, "HTTP Error 500", id="empty"
+        ),
+        pytest.param(
+            {"msg": "Connection refused"}, "Connection refused", id="no_answer"
+        ),
+    ],
+)
+def test_error_body(info, expected):
+    assert base.error_body(info) == expected
+
+
 class TestGrafanaArgumentSpec:
     def test_removes_unsupported_url_options(self):
         spec = base.grafana_argument_spec()

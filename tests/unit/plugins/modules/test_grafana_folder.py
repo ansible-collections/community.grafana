@@ -8,7 +8,6 @@ from ansible_collections.community.grafana.plugins.modules import grafana_folder
 
 from ...common.grafana_mocks import (
     FakeGrafana,
-    MockResponse,
     grafana_args,
     json_headers,
     mock_response,
@@ -238,7 +237,7 @@ class TestGrafanaFolderModule(ModuleTestCase):
     def test_fails_on_precondition_failed(self, mocker):
         def fetch_url(module, url, data=None, headers=None, method="GET"):
             if url.endswith("/api/folders") and method == "GET":
-                return MockResponse({"message": "version mismatch"}), {"status": 412}
+                return mock_response({"message": "version mismatch"}, status=412)
             if url.endswith("/api/health"):
                 return mock_response({"version": "11.0.0"})
             return mock_response({})
@@ -247,4 +246,5 @@ class TestGrafanaFolderModule(ModuleTestCase):
 
         result = run_module(grafana_folder.main, folder_args(), expect_success=False)
 
-        assert result["msg"] == "version mismatch"
+        assert result["msg"] == "Grafana folders API answered with HTTP 412"
+        assert result["body"] == {"message": "version mismatch"}

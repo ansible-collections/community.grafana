@@ -255,4 +255,7 @@ class TestGrafanaSilenceModule(ModuleTestCase):
 
         result = run_module(grafana_silence.main, SILENCE_ARGS, expect_success=False)
 
-        assert result["msg"] == {"status": 400}
+        assert result["msg"] == {
+            "status": 400,
+            "body": b'{"message": "bad matcher"}',
+        }
