@@ -1,0 +1,3 @@
+#!/bin/sh
+# Simulate an SSH connection failure without a network request.
+exit 255

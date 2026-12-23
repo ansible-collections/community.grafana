@@ -1,0 +1,57 @@
+---
+- name: Test the Grafana annotations callback
+  vars:
+    # The callback tags each annotation with the playbook filename.
+    playbook_name: "{{ callback_tmp.path | basename }}.yml"
+    annotations_url: "{{ grafana_url }}api/annotations"
+  module_defaults:
+    ansible.builtin.uri:
+      url_username: "{{ grafana_username }}"
+      url_password: "{{ grafana_password }}"
+      force_basic_auth: true
+  block:
+    - name: Create a temporary directory for the test playbook
+      ansible.builtin.tempfile:
+        state: directory
+        prefix: grafana-callback-
+      register: callback_tmp
+
+    - name: Copy the test playbook with a unique filename
+      ansible.builtin.copy:
+        src: playbook.yml
+        dest: "{{ callback_tmp.path }}/{{ playbook_name }}"
+        mode: "0600"
+
+    - name: Copy the SSH connection failure script
+      ansible.builtin.copy:
+        src: offline
+        dest: "{{ callback_tmp.path }}/offline"
+        mode: "0700"
+
+    - name: Verify annotations for each scenario
+      ansible.builtin.include_tasks: verify.yml
+      loop_control:
+        loop_var: scenario
+      loop:
+        - {tag: success, status: OK}
+        - {tag: failure, rc: 2, status: FAILED}
+        - {tag: failure, rc: 2, status: FAILED, task_events: true, failure_text: Deployment failed}
+        - {tag: ignored, status: OK, task_events: true}
+        - {tag: rescued, status: RESCUED}
+        - {tag: rescued, status: RESCUED, task_events: true, failure_text: "[no_log]"}
+        - {tag: unreachable, rc: 4, status: UNREACHABLE}
+        - {tag: success, check: true}
+        - {tag: success, check: true, preview: true, status: OK}
+        - tag: failure
+          rc: 2
+          check: true
+          preview: true
+          status: FAILED
+          task_events: true
+          failure_text: Deployment failed
+  always:
+    - name: Remove the temporary directory
+      ansible.builtin.file:
+        path: "{{ callback_tmp.path }}"
+        state: absent
+      when: callback_tmp.path is defined

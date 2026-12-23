@@ -106,12 +106,32 @@ class TestCallbackEvents:
         ]
         assert annotation["text"].startswith("Started playbook deploy.yml")
 
+    def test_task_failures_off_by_default(self, make_callback, open_url):
+        make_callback().v2_runner_on_failed(failed_result())
+        open_url.assert_not_called()
+
+    def test_check_mode_off_by_default(self, make_callback, monkeypatch):
+        monkeypatch.setattr(grafana_annotations.context, "CLIARGS", {"check": True})
+        assert make_callback().disabled
+
+    def test_preview_per_panel(self, make_callback, open_url, monkeypatch):
+        monkeypatch.setattr(grafana_annotations.context, "CLIARGS", {"check": True})
+        callback = make_callback(
+            annotate_check_mode=True,
+            task_failure_annotations=True,
+            grafana_panel_ids=[1, 2],
+        )
+        callback.v2_runner_on_failed(failed_result())
+        assert [a["tags"].count("preview") for a in sent_annotations(open_url)] == [
+            1,
+            1,
+        ]
+
     def test_runner_on_failed(self, make_callback, open_url):
-        callback = make_callback()
+        callback = make_callback(task_failure_annotations=True)
 
         callback.v2_runner_on_failed(failed_result())
 
-        assert callback.errors == 1
         annotation = sent_annotations(open_url)[0]
         assert annotation["tags"] == [
             "ansible",
@@ -123,23 +143,38 @@ class TestCallbackEvents:
         assert "boom" in annotation["text"]
         assert "dashboardId" not in annotation
 
+    @pytest.mark.parametrize("task_no_log", [True, False])
+    def test_no_log(self, make_callback, open_url, task_no_log):
+        result = failed_result()
+        result._task = mock.Mock(no_log=task_no_log)
+        result._task.__str__ = mock.Mock(return_value="private name")
+        result._result["_ansible_no_log"] = not task_no_log
+        make_callback(task_failure_annotations=True).v2_runner_on_failed(result)
+        text = sent_annotations(open_url)[0]["text"]
+        assert "private name" not in text
+        assert "boom" not in text
+        assert "[no_log]" in text
+
     def test_runner_on_failed_ignore_errors(self, make_callback, open_url):
-        callback = make_callback()
+        callback = make_callback(task_failure_annotations=True)
 
         callback.v2_runner_on_failed(failed_result(), ignore_errors=True)
 
-        assert callback.errors == 0
         open_url.assert_not_called()
 
     def test_annotation_per_panel(self, make_callback, open_url):
         callback = make_callback(
-            grafana_dashboard_id="12", grafana_panel_ids=["1", "4"]
+            grafana_dashboard_id="12",
+            grafana_panel_ids=["1", "4"],
+            task_failure_annotations=True,
         )
 
+        callback.v2_playbook_on_start(mock.Mock(_file_name="site.yml"))
         callback.v2_runner_on_failed(failed_result())
+        callback.v2_playbook_on_stats(mock.Mock(processed={}))
 
         annotations = sent_annotations(open_url)
-        assert [a["panelId"] for a in annotations] == [1, 4]
+        assert [a["panelId"] for a in annotations] == [1, 4] * 3
         assert all(a["dashboardId"] == 12 for a in annotations)
 
     @pytest.mark.parametrize(
@@ -148,7 +183,6 @@ class TestCallbackEvents:
     )
     def test_playbook_on_stats(self, make_callback, open_url, errors, status):
         callback = make_callback(grafana_dashboard_id="12")
-        callback.errors = errors
         stats = mock.Mock(processed={"web1": 1})
         stats.summarize.return_value = {"ok": 3, "failures": errors}
 
@@ -163,13 +197,29 @@ class TestCallbackEvents:
             "ansible_report",
             "site.yml",
             callback.hostname,
+            "ansible_status_" + status.lower(),
         ]
         assert "Status: %s" % status in annotation["text"]
         assert '"web1": {"ok": 3, "failures": %d}' % errors in annotation["text"]
 
+    @pytest.mark.parametrize(
+        "first, other, status",
+        [
+            ({"ok": 1}, {"ignored": 1}, "OK"),
+            ({"ok": 1}, {"rescued": 1}, "RESCUED"),
+            ({"rescued": 1}, {"unreachable": 1}, "UNREACHABLE"),
+            ({"unreachable": 1}, {"failures": 1}, "FAILED"),
+        ],
+    )
+    def test_mixed_hosts(self, make_callback, open_url, first, other, status):
+        stats = mock.Mock(processed={"web1": 1, "web2": 1})
+        stats.summarize.side_effect = [first, other]
+        make_callback().v2_playbook_on_stats(stats)
+        assert "Status: %s" % status in sent_annotations(open_url)[0]["text"]
+
     def test_send_error_is_reported(self, make_callback, open_url, display):
         open_url.side_effect = Exception("connection refused")
-        callback = make_callback()
+        callback = make_callback(task_failure_annotations=True)
 
         callback.v2_runner_on_failed(failed_result())
 
