@@ -1,0 +1,82 @@
+---
+- name: Run the test playbook with the callback enabled
+  ansible.builtin.command:
+    chdir: "{{ callback_tmp.path }}"
+    argv: >-
+      {{ ['ansible-playbook', '-i', 'localhost,', '-c', 'local', playbook_name, '--tags', scenario.tag]
+         + (['--check'] if scenario.check | default(false) else []) }}
+  environment:
+    - ANSIBLE_CALLBACKS_ENABLED: community.grafana.grafana_annotations
+      GRAFANA_URL: "{{ annotations_url }}"
+      GRAFANA_USER: "{{ grafana_username }}"
+      GRAFANA_PASSWORD: "{{ grafana_password }}"
+    # Leave each option unset unless the scenario enables it.
+    - "{{ {'GRAFANA_TASK_FAILURE_ANNOTATIONS': 'true'} if scenario.task_events | default(false) else {} }}"
+    - "{{ {'GRAFANA_ANNOTATE_CHECK_MODE': 'true'} if scenario.preview | default(false) else {} }}"
+  register: playbook_run
+  changed_when: false
+  # Check the exit code after the query so cleanup also runs on unexpected failures.
+  failed_when: false
+
+- name: Get annotations for this playbook
+  ansible.builtin.uri:
+    url: "{{ annotations_url }}?tags={{ playbook_name | urlencode }}"
+  register: annotations
+
+- name: Verify the playbook result and annotations
+  vars:
+    events: "{{ annotations.json }}"
+    starts: "{{ events | selectattr('tags', 'contains', 'ansible_event_start') | list }}"
+    reports: "{{ events | selectattr('tags', 'contains', 'ansible_report') | list }}"
+    failures: "{{ events | selectattr('tags', 'contains', 'ansible_event_failure') | list }}"
+  block:
+    - name: Check the playbook exit code
+      ansible.builtin.assert:
+        that:
+          - playbook_run.rc == scenario.rc | default(0)
+        fail_msg: "{{ scenario }} returned {{ playbook_run.rc }}. {{ playbook_run.stderr }}"
+
+    - name: Verify that check mode suppresses all annotations by default
+      ansible.builtin.assert:
+        that:
+          - events | length == 0
+      when: scenario.status is undefined
+
+    - name: Check the playbook name and preview tag
+      ansible.builtin.assert:
+        quiet: true
+        that:
+          - playbook_name in item.tags
+          - playbook_name in item.text
+          - "('preview' in item.tags) == (scenario.preview | default(false))"
+          - "'confidential-result' not in item.text"
+      loop: "{{ events }}"
+      loop_control:
+        label: "{{ item.id }}"
+
+    - name: Check the start annotation and final report
+      ansible.builtin.assert:
+        that:
+          - events | length == (3 if scenario.failure_text is defined else 2)
+          - starts | length == 1
+          - reports | length == 1
+          - "('Status: ' ~ scenario.status) in reports[0].text"
+          - "('ansible_status_' ~ scenario.status | lower) in reports[0].tags"
+          - failures | length == (1 if scenario.failure_text is defined else 0)
+      when: scenario.status is defined
+
+    - name: Check the task failure details
+      ansible.builtin.assert:
+        that:
+          - "'localhost' in failures[0].text"
+          - scenario.failure_text in failures[0].text
+      when: scenario.failure_text is defined
+  always:
+    - name: Delete only annotations from this test playbook
+      ansible.builtin.uri:
+        url: "{{ annotations_url }}/{{ item.id }}"
+        method: DELETE
+      loop: "{{ events }}"
+      loop_control:
+        label: "{{ item.id }}"
+      when: playbook_name in item.tags

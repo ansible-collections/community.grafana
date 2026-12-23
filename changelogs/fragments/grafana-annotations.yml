@@ -1,0 +1,10 @@
+---
+breaking_changes:
+  - grafana_annotations - The callback now sends only playbook start and final annotations by default.
+    Set ``task_failure_annotations = true`` and ``annotate_check_mode = true`` in
+    ``[callback_grafana_annotations]`` to restore task failure and check-mode reporting.
+minor_changes:
+  - grafana_annotations - Add status tags to final reports and the ``preview`` tag to check-mode annotations.
+bugfixes:
+  - grafana_annotations - Use the play recap to distinguish failures, unreachable hosts, and rescued failures.
+  - grafana_annotations - Apply dashboard and panel settings to start annotations.
