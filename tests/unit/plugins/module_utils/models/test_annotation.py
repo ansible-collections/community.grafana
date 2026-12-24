@@ -9,9 +9,6 @@ from ansible_collections.community.grafana.plugins.module_utils.models._annotati
     DesiredAnnotation,
     normalize_tags,
 )
-from ansible_collections.community.grafana.plugins.module_utils.models._comparison import (
-    matches,
-)
 
 
 def existing(**kwargs):
@@ -31,7 +28,7 @@ def desired(**kwargs):
         panel_id=None,
         correlation_key=None,
     )
-    return DesiredAnnotation(dict(options, **kwargs))
+    return DesiredAnnotation.from_params(dict(options, **kwargs))
 
 
 def test_normalize():
@@ -39,14 +36,14 @@ def test_normalize():
     reordered = existing(
         tags=["a", "b", "b", "ansible_correlation:run%3A1"], extra=True
     )
-    assert matches(existing(), reordered)
+    assert existing().matches(reordered)
     assert existing().to_output()["correlation_key"] == "run:1"
 
 
 def test_partial_update():
     before = existing(dashboardUID="example", panelId=3)
     after = desired(tags=[]).update(before)
-    assert not matches(before, after)
+    assert not after.matches(before)
     assert after.id == before.id
     assert before.to_output()["tags"] == ["a", "b"]
     assert after.to_payload(before) == {"tags": ["ansible_correlation:run%3A1"]}
@@ -99,3 +96,12 @@ def test_partial_time_update():
         "timeEnd": 200,
     }
     assert desired(time=200).update(region).to_payload(region) == {"time": 200}
+
+
+def test_requested_fields():
+    request = DesiredAnnotation.from_params(
+        dict(text="Deploy", grafana_api_key="secret", url="ignored")
+    )
+    assert "grafana_api_key" not in request.fields
+    assert "url" not in request.fields
+    assert request.update(existing()).matches(existing(id=99))
