@@ -151,7 +151,7 @@ class GrafanaOrgInterface(object):
             self._module.fail_json(
                 failed=True,
                 msg="Grafana Org API answered with HTTP %d" % status_code,
-                body=self._module.from_json(resp.read()),
+                body=base.error_body(info),
             )
 
     def get_actual_org(self, name):

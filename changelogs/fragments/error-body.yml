@@ -1,0 +1,4 @@
+---
+bugfixes:
+  - grafana_folder, grafana_organization, grafana_user - an API error now fails the task with the answer of
+    Grafana in ``body`` instead of a Python traceback.

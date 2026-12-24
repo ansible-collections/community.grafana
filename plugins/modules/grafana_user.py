@@ -201,7 +201,7 @@ class GrafanaUserInterface(object):
         self._module.fail_json(
             failed=True,
             msg="Grafana Users API answered with HTTP %d" % status_code,
-            body=self._module.from_json(resp.read()),
+            body=base.error_body(info),
         )
 
     def create_user(self, name, email, login, password):

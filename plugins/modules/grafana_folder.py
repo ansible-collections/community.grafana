@@ -268,8 +268,11 @@ class GrafanaFolderInterface(object):
         elif status_code == 403:
             self._module.fail_json(failed=True, msg="Permission Denied")
         elif status_code == 412:
-            error_msg = resp.read()["message"]
-            self._module.fail_json(failed=True, msg=error_msg)
+            self._module.fail_json(
+                failed=True,
+                msg="Grafana folders API answered with HTTP %d" % status_code,
+                body=base.error_body(info),
+            )
         elif status_code == 200:
             # XXX: Grafana folders endpoint stopped sending back json in response for delete operations
             # see https://github.com/grafana/grafana/issues/77673

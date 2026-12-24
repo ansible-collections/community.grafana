@@ -17,6 +17,10 @@
 # Copyright: (c) 2019, Rémi REY (@rrey)
 
 from __future__ import absolute_import, division, print_function
+
+import json
+
+from ansible.module_utils.common.text.converters import to_text
 from ansible.module_utils.urls import url_argument_spec
 
 __metaclass__ = type
@@ -24,6 +28,29 @@ __metaclass__ = type
 
 def clean_url(url):
     return url.rstrip("/")
+
+
+def error_body(info):
+    """
+    Get the answer of a request that failed.
+
+    fetch_url reads the body of an HTTP error itself and puts it in
+    info["body"], so the response is empty by then.
+
+    Args:
+        info: The info dict that fetch_url returned.
+
+    Returns:
+        The decoded JSON, the text if it is not JSON, or the message of
+        fetch_url if there was no answer.
+    """
+    body = info.get("body")
+    if not body:
+        return info.get("msg")
+    try:
+        return json.loads(body)
+    except ValueError:
+        return to_text(body)
 
 
 def grafana_argument_spec():

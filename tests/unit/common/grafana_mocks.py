@@ -64,6 +64,9 @@ def mock_response(body=None, status=200, info=None):
     ``body`` is JSON-encoded unless it is already a string or bytes.
     If ``body`` is None, the response is None, as when fetch_url gets an HTTP
     error with no body. ``info`` keys are added to the info dict.
+
+    fetch_url reads the body of an HTTP error itself: it is in ``info["body"]``,
+    and nothing is left to read in the response.
     """
     info_dict = {"status": status}
     if info:
@@ -72,6 +75,9 @@ def mock_response(body=None, status=200, info=None):
         return (None, info_dict)
     if not isinstance(body, (str, bytes)):
         body = json.dumps(body)
+    if status >= 400:
+        info_dict["body"] = body.encode("utf-8") if isinstance(body, str) else body
+        return (MockResponse(b"", status), info_dict)
     return (MockResponse(body, status), info_dict)
 
 
@@ -150,11 +156,10 @@ class FakeGrafana:
             None, url, data=data, headers=dict(request.headers), method=method
         )
         status = info["status"]
-        body = response.read() if response is not None else ""
         if status >= 400:
-            if isinstance(body, str):
-                body = body.encode("utf-8")
+            body = info.get("body", b"")
             raise HTTPError(url, status, "HTTP Error %d" % status, {}, io.BytesIO(body))
+        body = response.read() if response is not None else ""
         return MockResponse(body, status)
 
     def sent(self, method, path):
