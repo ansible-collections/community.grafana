@@ -10,6 +10,38 @@ author: Thierry Salle (@seuf)
 short_description: list or search grafana dashboards
 description:
   - This lookup returns a list of grafana dashboards with possibility to filter them by query.
+deprecated:
+  removed_in: 4.0.0
+  why: >-
+    The M(community.grafana.grafana_dashboard_info) module covers the same use case. It is built on the
+    collection's shared API client, gets every page of the search results, can select the organization by name,
+    filter by folder and tags, and gather the dashboard JSON.
+  alternative: Use M(community.grafana.grafana_dashboard_info) instead.
+notes:
+  - >-
+    To move to M(community.grafana.grafana_dashboard_info), run it as a task, for example with
+    C(delegate_to: localhost), and register its result. RV(community.grafana.grafana_dashboard_info#module:dashboards)
+    is a dictionary keyed by uid, so use C(result.dashboards.values() | list) to get a list like this lookup returns.
+  - >-
+    The options map as follows. O(grafana_url), O(grafana_user), O(grafana_password), O(grafana_api_key) and
+    O(validate_certs) keep their names. O(grafana_org_id) becomes
+    O(community.grafana.grafana_dashboard_info#module:org_id), or
+    O(community.grafana.grafana_dashboard_info#module:org_name) to select the organization by name.
+  - >-
+    O(search) matches part of the title, ignoring case.
+    O(community.grafana.grafana_dashboard_info#module:title) only matches the whole title, so to keep the
+    behavior of O(search), filter the result instead, for example with
+    C(result.dashboards.values() | selectattr('title', 'search', '(?i)foo') | list).
+  - >-
+    O(ca_path) has no equivalent option. Add the CA certificate to the system trust store, or point the
+    E(SSL_CERT_FILE) environment variable of the task at the CA bundle.
+  - >-
+    This lookup also returns folders that match O(search), and the raw fields of Grafana's search, such as C(type),
+    C(isStarred) and C(folderUrl). M(community.grafana.grafana_dashboard_info) only returns dashboards, with the
+    fields documented in RV(community.grafana.grafana_dashboard_info#module:dashboards).
+  - >-
+    The migration guide has more details and examples:
+    U(https://github.com/ansible-collections/community.grafana/blob/main/docs/migrating-from-grafana-dashboard-lookup.md).
 options:
   grafana_url:
     description: url of grafana.
@@ -70,6 +102,19 @@ EXAMPLES = """
               ca_path='/path/to/chain.crt'
             )
         }}
+
+# This lookup is deprecated. The first example above, with the grafana_dashboard_info module:
+- name: get grafana dashboards
+  community.grafana.grafana_dashboard_info:
+    grafana_url: http://grafana.company.com
+    grafana_user: admin
+    grafana_password: admin
+  delegate_to: localhost
+  register: result
+
+- name: keep project foo grafana dashboards
+  set_fact:
+    grafana_dashboards: "{{ result.dashboards.values() | selectattr('title', 'search', '(?i)foo') | list }}"
 """
 
 import json
