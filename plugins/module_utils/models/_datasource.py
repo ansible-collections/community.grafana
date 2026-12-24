@@ -15,23 +15,7 @@ from __future__ import absolute_import, division, print_function
 __metaclass__ = type
 
 from .._sanitize import sanitize_datasource
-
-# Fields of a datasource that Grafana lets you write. Anything else returned by
-# the API (id, orgId, readOnly, typeLogoUrl, secureJsonFields, ...) is read only.
-WRITABLE_FIELDS = (
-    "name",
-    "type",
-    "access",
-    "url",
-    "user",
-    "database",
-    "basicAuth",
-    "basicAuthUser",
-    "withCredentials",
-    "isDefault",
-    "jsonData",
-    "apiVersion",
-)
+from ._model import GrafanaModel
 
 # Datasource types that Grafana renamed. The key is the old name a user may
 # still pass, the value is the name Grafana now reports.
@@ -40,7 +24,7 @@ RENAMED_TYPES = {
 }
 
 
-class Datasource:
+class Datasource(GrafanaModel):
     """
     A datasource in the shape Grafana returns it.
 
@@ -49,21 +33,23 @@ class Datasource:
     set, in secureJsonFields.
     """
 
-    def __init__(self, response: dict):
-        """
-        Wrap a datasource from Grafana.
-
-        Args:
-            response: The datasource, from a lookup or from the list.
-        """
-        self.response = response
-
-    @property
-    def uid(self):
-        """
-        The uid of the datasource, or None if it has none yet.
-        """
-        return self.response.get("uid")
+    # Grafana returns read only fields too (id, orgId, readOnly, typeLogoUrl,
+    # secureJsonFields, ...), and adds new ones over time, so the fields a save
+    # writes are listed instead of the ones it does not.
+    WRITABLE_FIELDS = (
+        "name",
+        "type",
+        "access",
+        "url",
+        "user",
+        "database",
+        "basicAuth",
+        "basicAuthUser",
+        "withCredentials",
+        "isDefault",
+        "jsonData",
+        "apiVersion",
+    )
 
     @property
     def name(self):
@@ -108,6 +94,16 @@ class Datasource:
         fields = self.response.get("secureJsonFields") or {}
         return {name for name, is_set in fields.items() if is_set}
 
+    def comparable_state(self):
+        """
+        Get the parts of the datasource that a save writes, apart from secrets.
+
+        Returns:
+            A dict of the uid and the fields that can be written, with their
+            real values.
+        """
+        return dict(self.writable_values(), uid=self.uid, jsonData=self.json_data)
+
     def matches(self, other: "Datasource"):
         """
         Check whether saving one datasource over the other would change nothing.
@@ -122,26 +118,7 @@ class Datasource:
         """
         if self.secure_json_data or other.secure_json_data:
             return False
-        return self._comparable() == other._comparable()
-
-    def _comparable(self):
-        """
-        Get what matches compares.
-
-        Returns:
-            A dict of the uid and the fields that can be written, with their
-            real values.
-        """
-        return dict(self._writable(), uid=self.uid, jsonData=self.json_data)
-
-    def _writable(self):
-        """
-        Get the fields that can be written.
-
-        Returns:
-            A new dict of the WRITABLE_FIELDS that the datasource has.
-        """
-        return {k: self.response[k] for k in WRITABLE_FIELDS if k in self.response}
+        return super().matches(other)
 
     def to_payload(self):
         """
@@ -153,7 +130,7 @@ class Datasource:
             Grafana's check that nobody else changed the datasource since it was
             read. The secrets are not redacted.
         """
-        payload = self._writable()
+        payload = self.writable_values()
         for key in ("uid", "version", "secureJsonData"):
             if key in self.response:
                 payload[key] = self.response[key]
@@ -169,23 +146,13 @@ class Datasource:
             names of the secrets that are set or would be sent. A change to a
             redacted value is not visible in the diff.
         """
-        view = self._writable()
+        view = self.writable_values()
         if "uid" in self.response:
             view["uid"] = self.uid
         view["secureJsonFields"] = sorted(
             self.secret_names | set(self.secure_json_data)
         )
         return sanitize_datasource(view)
-
-    def to_dict(self):
-        """
-        Get the datasource this object wraps.
-
-        Returns:
-            The datasource, as given to the constructor. The secrets are not
-            redacted.
-        """
-        return self.response
 
     def to_output(self):
         """

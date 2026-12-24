@@ -339,7 +339,6 @@ from ansible_collections.community.grafana.plugins.module_utils.api_clients._das
     FolderAPI,
 )
 from ansible_collections.community.grafana.plugins.module_utils.models._dashboard import (
-    MANAGED_FIELDS,
     Dashboard,
     DesiredDashboard,
 )
@@ -587,7 +586,7 @@ class DashboardModule(GrafanaRestModule):
         if p.get("inputs") is not None:
             model = self.apply_inputs(model, p["inputs"])
 
-        for field in MANAGED_FIELDS:
+        for field in Dashboard.MANAGED_FIELDS:
             model.pop(field, None)
 
         # Not converted to text: Grafana ignores a uid that is not a string and
@@ -880,8 +879,8 @@ def do_present_state(dm: DashboardModule, result: dict, module: AnsibleModule):
         action = "updated" if existing else "created"
         result["msg"] = f"Dashboard {updated.title} {action}"
         result["diff"] = {
-            "before": existing.to_output() if existing else None,
-            "after": updated.to_output(),
+            "before": existing.to_diff() if existing else None,
+            "after": updated.to_diff(),
         }
         if module.check_mode:
             dashboard = updated
@@ -917,7 +916,7 @@ def do_absent_state(dm: DashboardModule, result: dict, module: AnsibleModule):
     result["changed"] = True
     result["msg"] = f"Dashboard {existing.label} deleted"
     result["uid"] = existing.uid
-    result["diff"] = {"before": existing.to_output(), "after": None}
+    result["diff"] = {"before": existing.to_diff(), "after": None}
     if not module.check_mode:
         dm.api.delete(existing.uid)
 
