@@ -1,0 +1,94 @@
+---
+- name: Read a Grafana alert state change
+  module_defaults:
+    ansible.builtin.uri:
+      url_username: "{{ grafana_username }}"
+      url_password: "{{ grafana_password }}"
+      force_basic_auth: true
+      body_format: json
+  block:
+    - name: Create a folder for the alert rule
+      ansible.builtin.uri:
+        url: "{{ grafana_url }}api/folders"
+        method: POST
+        body:
+          title: Annotation alert test
+      register: alert_folder
+
+    - name: Create a rule that enters the alerting state on its first evaluation
+      ansible.builtin.uri:
+        url: "{{ grafana_url }}api/v1/provisioning/alert-rules"
+        method: POST
+        status_code: 201
+        body:
+          folderUID: "{{ alert_folder.json.uid }}"
+          title: "Annotation event {{ alert_folder.json.uid }}"
+          ruleGroup: annotation-test
+          condition: A
+          for: 0s
+          noDataState: NoData
+          execErrState: Error
+          data:
+            - refId: A
+              relativeTimeRange:
+                from: 600
+                to: 0
+              datasourceUid: __expr__
+              model:
+                refId: A
+                type: math
+                expression: "1 > 0"
+      register: alert_rule
+
+    - name: Wait for Grafana to record the state change
+      community.grafana.grafana_annotation_info:
+        type: alert
+      register: events
+      until: alert_rule.json.title in events.annotations | map(attribute='alert_name') | list
+      retries: 24
+      delay: 5
+
+    - name: Select the event for this rule
+      ansible.builtin.set_fact:
+        alert_event: "{{ events.annotations | selectattr('alert_name', 'equalto', alert_rule.json.title) | first }}"
+
+    - name: Read the event by ID
+      community.grafana.grafana_annotation_info:
+        annotation_id: "{{ alert_event.id }}"
+      register: event_by_id
+
+    - name: Filter out alert events
+      community.grafana.grafana_annotation_info:
+        type: annotation
+      register: markers
+
+    - name: Check event details and filters
+      ansible.builtin.assert:
+        that:
+          - alert_event.type == 'alert'
+          - alert_event.new_state == 'Alerting'
+          - event_by_id.annotations[0].id == alert_event.id
+          - event_by_id.annotations[0].type == 'alert'
+          - alert_event.id not in markers.annotations | map(attribute='id') | list
+
+    - name: Verify that the module protects alert history
+      community.grafana.grafana_annotation:
+        annotation_id: "{{ alert_event.id }}"
+        state: "{{ item }}"
+        text: Change
+      loop: [present, absent]
+      register: rejected
+      failed_when: "'belongs to an alert' not in rejected.msg"
+  always:
+    - name: Delete the alert rule
+      ansible.builtin.uri:
+        url: "{{ grafana_url }}api/v1/provisioning/alert-rules/{{ alert_rule.json.uid }}"
+        method: DELETE
+        status_code: [200, 204]
+      when: alert_rule.json.uid is defined
+
+    - name: Delete the alert folder
+      ansible.builtin.uri:
+        url: "{{ grafana_url }}api/folders/{{ alert_folder.json.uid }}"
+        method: DELETE
+      when: alert_folder.json.uid is defined

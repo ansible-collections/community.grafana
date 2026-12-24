@@ -141,4 +141,4 @@ class AnnotationResource:
             try:
                 p["tags"] = normalize_tags(p["tags"])
             except ValueError as error:
-                module.fail_json(msg=str(error))
+                module.fail_json(msg=f"Invalid tags parameter. {error}")

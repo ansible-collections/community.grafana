@@ -29,7 +29,7 @@ def _temporary_error(error):
 
 
 class AnnotationAPI(GrafanaApi):
-    """Access annotations by numeric ID in the selected organization."""
+    """Read annotations and alert events in the selected organization."""
 
     LIST_PATH = "/api/annotations"
     GET_BY_UID_PATH = "/api/annotations/"
@@ -61,13 +61,11 @@ class AnnotationAPI(GrafanaApi):
             The response or None if the annotation does not exist.
 
         Raises:
-            GrafanaAPIError: The ID identifies an alert or the request failed.
+            GrafanaAPIError: The request failed.
         """
         row = self._retry(self.get_by_uid, str(annotation_id))
         if row is None:
             return None
-        if row.get("alertId") or row.get("alertUID"):
-            raise GrafanaAPIError("The ID refers to an alert annotation.")
         # Grafana 11 omits the dashboard UID on a lookup by ID.
         if row.get("dashboardId") and not row.get("dashboardUID"):
             row["dashboardUID"] = self._retry(
@@ -75,34 +73,53 @@ class AnnotationAPI(GrafanaApi):
             )
         return row
 
-    def search(self, params):
-        """Find annotations that match all supplied filters.
+    def search(
+        self,
+        *,
+        annotation_type="all",
+        time_from=None,
+        time_to=None,
+        dashboard_uid=None,
+        panel_id=None,
+        tags=None,
+        correlation_key=None,
+        limit=None,
+    ):
+        """Find events that match all supplied filters.
 
         Args:
-            params (dict): Validated search options from the info module.
+            annotation_type: Select annotation, alert or all events.
+            time_from: Start of the interval in milliseconds.
+            time_to: End of the interval in milliseconds.
+            dashboard_uid: Dashboard identifier.
+            panel_id: Panel number on the dashboard.
+            tags: Tags that every result must contain.
+            correlation_key: External identifier stored as a tag.
+            limit: Maximum number of results.
 
         Returns:
-            list: Annotation responses in the order Grafana returned them.
+            Matching rows in Grafana's search order.
 
         Raises:
-            GrafanaAPIError: The request fails or the search exceeds the safety limit.
+            GrafanaAPIError: The search failed or exceeded the result limit.
         """
-        query = {"type": "annotation"}
-        for key, field in (
-            ("time_from", "from"),
-            ("time_to", "to"),
-            ("dashboard_uid", "dashboardUID"),
-            ("panel_id", "panelId"),
+        query = {}
+        if annotation_type != "all":
+            query["type"] = annotation_type
+        for field, value in (
+            ("from", time_from),
+            ("to", time_to),
+            ("dashboardUID", dashboard_uid),
+            ("panelId", panel_id),
         ):
-            if params.get(key) is not None:
-                query[field] = params[key]
-        tags = list(params.get("tags") or [])
-        if params.get("correlation_key"):
-            tags.append(correlation_tag(params["correlation_key"]))
-        query["tags"] = tags
-        # The legacy endpoint has no offset. Requery the whole range to
-        # keep regions and events that share a timestamp together.
-        limit = params.get("limit")
+            if value is not None:
+                query[field] = value
+        query["tags"] = list(tags or [])
+        if correlation_key:
+            query["tags"].append(correlation_tag(correlation_key))
+
+        # /api/annotations has no offset. Increasing the limit keeps events
+        # with identical timestamps together.
         size = limit or 100
         while True:
             query["limit"] = size
@@ -115,7 +132,7 @@ class AnnotationAPI(GrafanaApi):
                 return rows
             if size > MAX_RESULTS:
                 raise GrafanaAPIError(
-                    "More than 10000 annotations match. Narrow the search or set limit."
+                    f"More than {MAX_RESULTS} annotations match. Narrow the search interval or set limit."
                 )
             size = min(size * 2, MAX_RESULTS + 1)
 
