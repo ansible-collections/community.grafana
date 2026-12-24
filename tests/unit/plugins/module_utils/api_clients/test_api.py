@@ -185,3 +185,35 @@ class TestWrites:
 
         with pytest.raises(GrafanaAPIError):
             things.delete("a")
+
+
+@pytest.mark.parametrize(
+    "method,args,verb,suffix",
+    [
+        ("get_by_uid", ["a/b"], "GET", "/a%2Fb"),
+        ("get_by_name", ["a b"], "GET", "/a%20b"),
+        ("list", [], "GET", ""),
+        ("create", [{"name": "a"}], "POST", ""),
+        ("update", [42, {"name": "a"}], "PUT", "/42"),
+        ("delete", [42], "DELETE", "/42"),
+    ],
+)
+def test_explicit_path_without_class_default(api, client, method, args, verb, suffix):
+    path = "/api/other"
+    api.route(verb, path + suffix, [])
+    getattr(GrafanaApi(client), method)(*args, path=path)
+    assert api.calls() == [(verb, path + suffix)]
+
+
+def test_update_overrides_apply_to_one_request(api, things):
+    api.route("PATCH", "/api/custom/a%2Fb", {})
+    api.route("PUT", "/api/things/uid/a%2Fb", {})
+    things.update("a/b", {"name": "a"}, path="/api/custom/", operation="PATCH")
+    things.update("a/b", {"name": "b"})
+    assert [request.body for request in api.requests] == [{"name": "a"}, {"name": "b"}]
+
+
+def test_invalid_update_operation(api, things):
+    with pytest.raises(ValueError, match="PUT or PATCH"):
+        things.update("a", {}, operation="POST")
+    assert not api.requests
