@@ -151,9 +151,10 @@ class FolderAPI(GrafanaApi):
     API calls for folders in the client's active organization.
     """
 
+    LIST_PATH = "/api/folders"
     GET_BY_UID_PATH = "/api/folders/"
 
-    def list(self, parent_uid: Optional[str] = None):
+    def list(self, parent_uid: Optional[str] = None, *, path: Optional[str] = None):
         """
         List the folders directly under a folder.
 
@@ -162,6 +163,7 @@ class FolderAPI(GrafanaApi):
         Args:
             parent_uid: The uid of the parent folder. The top level folders if
                 None.
+            path: Override the folder endpoint for this request.
 
         Returns:
             The folders, each with its uid and title.
@@ -170,7 +172,7 @@ class FolderAPI(GrafanaApi):
             GrafanaAPIError: Grafana answered with an error.
         """
         params = {"parentUid": parent_uid} if parent_uid else {}
-        return list(self._get_paged("/api/folders", params))
+        return list(self._get_paged(self._format_path("LIST_PATH", path=path), params))
 
     def get_by_uid_or_name(
         self, folder: Optional[str] = None, parent_uid: Optional[str] = None
@@ -222,7 +224,9 @@ class FolderAPI(GrafanaApi):
             folder, parent_uid
         )
 
-    def get_by_uid(self, uid: str, parent_uid: Optional[str] = None):
+    def get_by_uid(
+        self, uid: str, parent_uid: Optional[str] = None, *, path: Optional[str] = None
+    ):
         """
         Get a folder by its uid.
 
@@ -233,6 +237,7 @@ class FolderAPI(GrafanaApi):
             uid: The uid of the folder.
             parent_uid: If set, the folder must be directly under the folder with
                 this uid.
+            path: Override the folder endpoint for this request.
 
         Returns:
             The folder, or None if there is none, or if it is not directly under
@@ -248,7 +253,7 @@ class FolderAPI(GrafanaApi):
         # user really cannot read is not in the listing either, so it is then
         # reported as not existing.
         try:
-            found = super().get_by_uid(uid)
+            found = super().get_by_uid(uid, path=path)
         except GrafanaAPIError as e:
             if e.status != 403:
                 raise
@@ -257,7 +262,9 @@ class FolderAPI(GrafanaApi):
             return found
         return None
 
-    def get_by_name(self, name: str, parent_uid: Optional[str] = None):
+    def get_by_name(
+        self, name: str, parent_uid: Optional[str] = None, *, path: Optional[str] = None
+    ):
         """
         Get a folder by its exact title.
 
@@ -269,6 +276,7 @@ class FolderAPI(GrafanaApi):
             name: The title of the folder, with the same case.
             parent_uid: The uid of the parent folder to look in. The top level
                 folders if None.
+            path: Override the folder endpoint for this request.
 
         Returns:
             The folder.
@@ -277,7 +285,9 @@ class FolderAPI(GrafanaApi):
             GrafanaAPIError: No folder matches, or several folders have this
                 title.
         """
-        matches = [f for f in self.list(parent_uid) if f.get("title") == name]
+        matches = [
+            f for f in self.list(parent_uid, path=path) if f.get("title") == name
+        ]
         where = f" in the folder with uid {parent_uid}" if parent_uid else ""
         if not matches:
             raise GrafanaAPIError(f"Dashboard folder '{name}' does not exist{where}")
