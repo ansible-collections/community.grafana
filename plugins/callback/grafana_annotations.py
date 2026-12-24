@@ -21,15 +21,42 @@ __metaclass__ = type
 DOCUMENTATION = """
     name: grafana_annotations
     type: notification
-    short_description: send ansible events as annotations on charts to grafana over http api.
+    short_description: Send playbook events to Grafana as annotations
     author: "Rémi REY (@rrey)"
     description:
-      - This callback will report start, failed and stats events to Grafana as annotations (https://grafana.com)
+      - The callback sends a start annotation and a final report for each playbook.
+      - The final report uses the first applicable status in this order, C(FAILED), C(UNREACHABLE), C(RESCUED), or C(OK).
+      - Ignored errors appear in host statistics and do not change the final status.
+      - Filter reports with C(ansible_status_failed), C(ansible_status_unreachable), C(ansible_status_rescued), or C(ansible_status_ok).
     requirements:
-      - whitelisting in configuration
+      - Install the C(community.grafana) collection on the Ansible control node.
+      - Add C(community.grafana.grafana_annotations) to C(callbacks_enabled) under C([defaults]) in C(ansible.cfg).
+      - Set C(grafana_url) under C([callback_grafana_annotations]) or set the E(GRAFANA_URL) environment variable.
     options:
+      task_failure_annotations:
+        description:
+          - Send a separate annotation for each failed task unless the task ignores errors.
+          - A later rescue does not remove the annotation.
+          - Task results can contain sensitive data. Use C(no_log) to hide the task name and result.
+        type: bool
+        default: false
+        env:
+          - name: GRAFANA_TASK_FAILURE_ANNOTATIONS
+        ini:
+          - section: callback_grafana_annotations
+            key: task_failure_annotations
+      annotate_check_mode:
+        description:
+          - Send annotations with the C(preview) tag when you run a playbook with C(--check).
+        type: bool
+        default: false
+        env:
+          - name: GRAFANA_ANNOTATE_CHECK_MODE
+        ini:
+          - section: callback_grafana_annotations
+            key: annotate_check_mode
       grafana_url:
-        description: Grafana annotations api URL
+        description: Full Grafana URL including C(/api/annotations)
         required: true
         env:
           - name: GRAFANA_URL
@@ -50,7 +77,7 @@ DOCUMENTATION = """
         type: bool
         aliases: [ validate_grafana_certs ]
       http_agent:
-        description: The HTTP 'User-agent' value to set in HTTP requets.
+        description: The HTTP 'User-agent' value to set in HTTP requests.
         env:
           - name: HTTP_AGENT
         ini:
@@ -60,7 +87,7 @@ DOCUMENTATION = """
         type: string
       grafana_api_key:
         description: Grafana API key, allowing to authenticate when posting on the HTTP API.
-                     If not provided, grafana_login and grafana_password will
+                     If not provided, grafana_user and grafana_password will
                      be required.
         env:
           - name: GRAFANA_API_KEY
@@ -107,11 +134,23 @@ DOCUMENTATION = """
         elements: integer
 """
 
+EXAMPLES = r"""
+# Add these settings to ansible.cfg. Set GRAFANA_API_KEY in the environment.
+# [defaults]
+# callbacks_enabled = community.grafana.grafana_annotations
+
+# [callback_grafana_annotations]
+# grafana_url = https://grafana.example.com/api/annotations
+# task_failure_annotations = false
+# annotate_check_mode = false
+"""
+
 import json
 import socket
 import getpass
 from datetime import datetime
 
+from ansible import context
 from ansible.module_utils.common.text.converters import to_text
 from ansible.module_utils.urls import open_url
 from ansible.plugins.callback import CallbackBase
@@ -152,18 +191,16 @@ def to_millis(dt):
 
 
 class CallbackModule(CallbackBase):
-    """
-    ansible grafana callback plugin
-    ansible.cfg:
-        callback_plugins   = <path_to_callback_plugins_folder>
-        callback_whitelist = grafana_annotations
-    and put the plugin in <path_to_callback_plugins_folder>
+    """Send playbook events to Grafana as dashboard annotations.
+
+    Ansible loads this callback from the installed community.grafana collection.
+    See EXAMPLES for the ansible.cfg settings and authentication instructions.
     """
 
     CALLBACK_VERSION = 2.0
     CALLBACK_TYPE = "aggregate"
     CALLBACK_NAME = "community.grafana.grafana_annotations"
-    CALLBACK_NEEDS_WHITELIST = True
+    CALLBACK_NEEDS_ENABLED = True
 
     def __init__(self, display=None):
         super(CallbackModule, self).__init__(display=display)
@@ -173,12 +210,16 @@ class CallbackModule(CallbackBase):
         self.hostname = socket.gethostname()
         self.username = getpass.getuser()
         self.start_time = datetime.now()
-        self.errors = 0
 
     def set_options(self, task_keys=None, var_options=None, direct=None):
         super(CallbackModule, self).set_options(
             task_keys=task_keys, var_options=var_options, direct=direct
         )
+
+        self.task_failure_annotations = self.get_option("task_failure_annotations")
+        self.preview = context.CLIARGS.get("check", False)
+        if self.preview and not self.get_option("annotate_check_mode"):
+            self.disabled = True
 
         self.grafana_api_key = self.get_option("grafana_api_key")
         self.grafana_url = self.get_option("grafana_url")
@@ -213,18 +254,21 @@ class CallbackModule(CallbackBase):
             "text": text,
             "tags": ["ansible", "ansible_event_start", self.playbook, self.hostname],
         }
-        self._send_annotation(data)
+        self._send_annotations(data)
 
     def v2_playbook_on_stats(self, stats):
         end_time = datetime.now()
         duration = end_time - self.start_time
-        summarize_stat = {}
-        for host in stats.processed.keys():
-            summarize_stat[host] = stats.summarize(host)
-
-        status = "FAILED"
-        if self.errors == 0:
-            status = "OK"
+        summarize_stat = {host: stats.summarize(host) for host in stats.processed}
+        status = "OK"
+        for key, label in (
+            ("failures", "FAILED"),
+            ("unreachable", "UNREACHABLE"),
+            ("rescued", "RESCUED"),
+        ):
+            if any(summary.get(key, 0) for summary in summarize_stat.values()):
+                status = label
+                break
 
         text = PLAYBOOK_STATS_TXT.format(
             playbook=self.playbook,
@@ -240,30 +284,40 @@ class CallbackModule(CallbackBase):
             "timeEnd": to_millis(end_time),
             "isRegion": True,
             "text": text,
-            "tags": ["ansible", "ansible_report", self.playbook, self.hostname],
+            "tags": [
+                "ansible",
+                "ansible_report",
+                self.playbook,
+                self.hostname,
+                "ansible_status_" + status.lower(),
+            ],
         }
         self._send_annotations(data)
 
     def v2_runner_on_failed(self, result, ignore_errors=False, **kwargs):
+        if ignore_errors or not self.task_failure_annotations:
+            return
+        hidden = getattr(result._task, "no_log", False) or result._result.get(
+            "_ansible_no_log", False
+        )
         text = PLAYBOOK_ERROR_TXT.format(
             playbook=self.playbook,
             hostname=self.hostname,
             username=self.username,
-            task=result._task,
+            task="[no_log]" if hidden else result._task,
             host=result._host.name,
-            result=self._dump_results(result._result),
+            result="[no_log]" if hidden else self._dump_results(result._result),
         )
-        if ignore_errors:
-            return
         data = {
             "time": to_millis(datetime.now()),
             "text": text,
             "tags": ["ansible", "ansible_event_failure", self.playbook, self.hostname],
         }
-        self.errors += 1
         self._send_annotations(data)
 
     def _send_annotations(self, data):
+        if self.preview:
+            data["tags"].append("preview")
         if self.dashboard_id:
             data["dashboardId"] = int(self.dashboard_id)
         if self.panel_ids:

@@ -33,7 +33,7 @@ Click on the name of a plugin or module to view that content's documentation:
 * **Filter Plugins**:
 * **Inventory Source**:
 * **Callback Plugins**:
-  * [grafana_annotations](https://docs.ansible.com/ansible/latest/collections/community/grafana/grafana_annotations_callback.html)
+  * [grafana_annotations](https://docs.ansible.com/ansible/latest/collections/community/grafana/grafana_annotations_callback.html) · [Setup and dashboard filters](#show-playbook-runs-in-grafana)
 * **Lookup Plugins**:
   * [grafana_dashboard](https://docs.ansible.com/ansible/latest/collections/community/grafana/grafana_dashboard_lookup.html)
 * **Modules**:
@@ -139,6 +139,43 @@ In your playbooks, you can set [module defaults](https://github.com/ansible/ansi
         password: "robin"
         is_admin: true
 ```
+
+### Show playbook runs in Grafana
+
+The `community.grafana.grafana_annotations` callback marks the start of each playbook and reports the final status and duration.
+It works with tasks from any collection. You do not need to change your playbooks or inventory.
+
+On the Ansible control node, add the following settings to `ansible.cfg`.
+If you already use other callbacks, append the plugin name to the comma-separated `callbacks_enabled` list.
+Replace `grafana.example.com` with your Grafana host. Keep the `/api/annotations` path.
+
+```ini
+[defaults]
+callbacks_enabled = community.grafana.grafana_annotations
+
+[callback_grafana_annotations]
+grafana_url = https://grafana.example.com/api/annotations
+task_failure_annotations = false
+annotate_check_mode = false
+```
+
+Set the `GRAFANA_API_KEY` environment variable to a [Grafana service account token](https://grafana.com/docs/grafana/latest/administration/service-accounts/).
+The service account needs permission to create annotations. Run your playbook as usual.
+
+To see failed playbooks, add an [annotation query](https://grafana.com/docs/grafana/latest/visualizations/dashboards/build-dashboards/annotate-visualizations/#filter-queries-by-tag) to your dashboard.
+Select the `-- Grafana --` data source. Set **Filter by** to **Tags**. Enter `ansible_status_failed`.
+If a rescue block handles the only failure, the final report has the `ansible_status_rescued` tag instead.
+
+| Option | Behavior when set to `true` |
+| --- | --- |
+| `task_failure_annotations` | Add a marker for each failed task and host unless the task ignores errors. The marker remains after a successful rescue. |
+| `annotate_check_mode` | Send annotations for `ansible-playbook --check`. Each annotation has the `preview` tag. |
+
+**Upgrade note**
+
+Both options now default to `false`. By default, check mode sends no annotations.
+To restore the previous reporting behavior, set both options to `true`.
+If task results contain sensitive data, use `no_log: true` to hide the task name and result.
 
 ## Testing and Development
 
