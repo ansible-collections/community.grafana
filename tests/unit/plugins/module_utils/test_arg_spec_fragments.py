@@ -6,11 +6,13 @@ import pytest
 import yaml
 
 from ansible_collections.community.grafana.plugins.doc_fragments import (
+    annotation_resource,
     folder_resource,
     org_resource,
     rest_api_client,
 )
 from ansible_collections.community.grafana.plugins.module_utils._arg_spec_fragments import (
+    AnnotationResource,
     FolderResource,
     OrgResource,
     RestApiClient,
@@ -63,6 +65,7 @@ def test_argument_spec_is_a_new_dict():
     [
         pytest.param(RestApiClient, rest_api_client, id="rest_api_client"),
         pytest.param(OrgResource, org_resource, id="org_resource"),
+        pytest.param(AnnotationResource, annotation_resource, id="annotation_resource"),
         pytest.param(FolderResource, folder_resource, id="folder_resource"),
     ],
 )

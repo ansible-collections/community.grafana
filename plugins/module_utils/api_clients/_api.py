@@ -15,7 +15,7 @@ from __future__ import absolute_import, division, print_function
 
 __metaclass__ = type
 
-from typing import Optional
+from typing import Optional, Union
 from urllib.parse import quote, urlencode
 
 from ._client import GrafanaClient, GrafanaNotFoundError
@@ -27,7 +27,7 @@ class GrafanaApi:
     datasources, in the client's active organization.
 
     Subclasses set the paths below for the endpoints their object has.
-    Calling a method whose path is not set raises NotImplementedError.
+    Callers can override a path for one request.
     """
 
     # The path an object's uid is appended to, to get, update or delete it.
@@ -36,6 +36,7 @@ class GrafanaApi:
     GET_BY_NAME_PATH = None
     # The path to list objects, and to create one.
     LIST_PATH = None
+    UPDATE_OPERATION = "PUT"
     # How many items to ask for in each page of a paged list endpoint.
     PAGE_SIZE = 1000
 
@@ -49,14 +50,25 @@ class GrafanaApi:
         """
         self.client = client
 
-    def _format_path(self, attr: str, key: Optional[str] = None):
+    def _request(self, method: str, path: str, data: Optional[dict] = None):
+        """Send a request with the retry policy of this resource."""
+        return self.client.request(method, path, data=data)
+
+    def _format_path(
+        self,
+        attr: str,
+        key: Optional[Union[str, int]] = None,
+        *,
+        path: Optional[str] = None,
+    ):
         """
         Build the path for an endpoint from one of the path class attributes.
 
         Args:
             attr: The name of the class attribute that holds the path, such as
                 GET_BY_UID_PATH.
-            key: A uid or name to append to the path. It is URL quoted, so it
+            path: Optional endpoint prefix for this request.
+            key: A uid, numeric ID or name to append to the path. It is URL quoted, so it
                 can contain slashes and spaces.
 
         Returns:
@@ -65,12 +77,13 @@ class GrafanaApi:
         Raises:
             NotImplementedError: The class does not set attr.
         """
-        path = getattr(self, attr)
+        if path is None:
+            path = getattr(self, attr)
         if path is None:
             raise NotImplementedError(f"{type(self).__name__} does not set {attr}")
         if key is None:
             return path
-        return f"{path}{quote(key, safe='')}"
+        return f"{path.rstrip('/')}/{quote(str(key), safe='')}"
 
     def _get_or_none(self, path: str):
         """
@@ -86,7 +99,7 @@ class GrafanaApi:
             GrafanaAPIError: Grafana answered with any other error.
         """
         try:
-            return self.client.request("GET", path)
+            return self._request("GET", path)
         except GrafanaNotFoundError:
             return None
 
@@ -110,110 +123,135 @@ class GrafanaApi:
         page = 1
         while True:
             query = urlencode(dict(params, limit=self.PAGE_SIZE, page=page), doseq=True)
-            items = self.client.request("GET", f"{path}?{query}") or []
+            items = self._request("GET", f"{path}?{query}") or []
             yield from items
             if len(items) < self.PAGE_SIZE:
                 return
             page += 1
 
-    def get_by_uid(self, uid: str):
+    def get_by_uid(self, uid: Union[str, int], *, path: Optional[str] = None):
         """
         Get an object by its uid.
 
         Args:
             uid: The uid of the object.
+            path: Override the endpoint prefix for this request.
 
         Returns:
             The object, or None if it does not exist.
 
         Raises:
             GrafanaAPIError: Grafana answered with an error other than HTTP 404.
-            NotImplementedError: The class does not set GET_BY_UID_PATH.
+            NotImplementedError: No UID path is available.
         """
-        return self._get_or_none(self._format_path("GET_BY_UID_PATH", uid))
+        return self._get_or_none(self._format_path("GET_BY_UID_PATH", uid, path=path))
 
-    def get_by_name(self, name: str):
+    def get_by_name(self, name: str, *, path: Optional[str] = None):
         """
         Get an object by its exact name.
 
         Args:
             name: The name of the object.
+            path: Override the endpoint prefix for this request.
 
         Returns:
             The object, or None if it does not exist.
 
         Raises:
             GrafanaAPIError: Grafana answered with an error other than HTTP 404.
-            NotImplementedError: The class does not set GET_BY_NAME_PATH.
+            NotImplementedError: No name path is available.
         """
-        return self._get_or_none(self._format_path("GET_BY_NAME_PATH", name))
+        return self._get_or_none(self._format_path("GET_BY_NAME_PATH", name, path=path))
 
-    def list(self):
+    def list(self, *, path: Optional[str] = None):
         """
         List every object the caller can read.
+
+        Args:
+            path: Override the endpoint for this request.
 
         Returns:
             The objects, or an empty list if there are none.
 
         Raises:
             GrafanaAPIError: Grafana answered with an error.
-            NotImplementedError: The class does not set LIST_PATH.
+            NotImplementedError: No collection path is available.
         """
-        return self.client.request("GET", self._format_path("LIST_PATH")) or []
+        return self._request("GET", self._format_path("LIST_PATH", path=path)) or []
 
-    def create(self, payload: dict):
+    def create(self, payload: dict, *, path: Optional[str] = None):
         """
         Create an object.
 
         Args:
             payload: The object to create, as the endpoint expects it.
+            path: Override the endpoint for this request.
 
         Returns:
             Grafana's response.
 
         Raises:
             GrafanaAPIError: Grafana answered with an error.
-            NotImplementedError: The class does not set LIST_PATH.
+            NotImplementedError: No collection path is available.
         """
-        return self.client.request("POST", self._format_path("LIST_PATH"), data=payload)
+        return self._request(
+            "POST", self._format_path("LIST_PATH", path=path), data=payload
+        )
 
-    def update(self, uid: str, payload: dict):
+    def update(
+        self,
+        uid: Union[str, int],
+        payload: dict,
+        *,
+        path: Optional[str] = None,
+        operation: Optional[str] = None,
+    ):
         """
-        Replace an object.
+        Replace an object or update selected fields.
 
         Args:
-            uid: The uid of the object to replace.
-            payload: The new object, as the endpoint expects it.
+            uid: The identifier of the object to update.
+            payload: The complete object or the fields to change.
+            path: Override the endpoint prefix for this request.
+            operation: PUT or PATCH. Defaults to the resource update method.
 
         Returns:
             Grafana's response.
 
         Raises:
+            ValueError: The operation is not PUT or PATCH.
             GrafanaAPIError: Grafana answered with an error, including HTTP 404
                 if the object does not exist.
-            NotImplementedError: The class does not set GET_BY_UID_PATH.
+            NotImplementedError: No UID path is available.
         """
-        return self.client.request(
-            "PUT", self._format_path("GET_BY_UID_PATH", uid), data=payload
+        if operation is None:
+            operation = self.UPDATE_OPERATION
+        if operation not in ("PUT", "PATCH"):
+            raise ValueError("The update operation must be PUT or PATCH.")
+        return self._request(
+            operation,
+            self._format_path("GET_BY_UID_PATH", uid, path=path),
+            data=payload,
         )
 
-    def delete(self, uid: str):
+    def delete(self, uid: Union[str, int], *, path: Optional[str] = None):
         """
         Delete an object.
 
         Args:
             uid: The uid of the object to delete.
+            path: Override the endpoint prefix for this request.
 
         Returns:
             Grafana's response, or None if the object does not exist.
 
         Raises:
             GrafanaAPIError: Grafana answered with an error other than HTTP 404.
-            NotImplementedError: The class does not set GET_BY_UID_PATH.
+            NotImplementedError: No UID path is available.
         """
         try:
-            return self.client.request(
-                "DELETE", self._format_path("GET_BY_UID_PATH", uid)
+            return self._request(
+                "DELETE", self._format_path("GET_BY_UID_PATH", uid, path=path)
             )
         except GrafanaNotFoundError:
             return None

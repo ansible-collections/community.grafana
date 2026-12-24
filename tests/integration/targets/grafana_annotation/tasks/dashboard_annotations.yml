@@ -1,0 +1,80 @@
+---
+- name: Test a panel marker
+  block:
+    - name: Create a dashboard
+      community.grafana.grafana_dashboard:
+        content:
+          title: Annotation test
+          uid: annotation-test
+          panels:
+            - id: 1
+              type: text
+              title: Test
+      register: dashboard
+
+    - name: Create a point annotation
+      community.grafana.grafana_annotation:
+        dashboard_uid: annotation-test
+        panel_id: 1
+        text: Started
+      register: point
+
+    - name: Find panel annotations
+      community.grafana.grafana_annotation_info:
+        dashboard_uid: annotation-test
+        panel_id: 1
+        limit: 1
+      register: panel
+
+    - name: Create a viewer for the permission test
+      community.grafana.grafana_user:
+        name: Annotation viewer
+        login: annotation-viewer
+        email: annotation-viewer@example.com
+        password: test-viewer-password
+      register: viewer
+
+    - name: Wait for Grafana to grant the viewer read access
+      community.grafana.grafana_annotation_info:
+        grafana_user: annotation-viewer
+        grafana_password: test-viewer-password
+        annotation_id: "{{ point.annotation.id }}"
+      register: visible
+      until: visible.annotations | default([]) | length == 1
+      retries: 5
+      delay: 2
+
+    - name: Verify that a viewer cannot edit the panel marker
+      community.grafana.grafana_annotation:
+        grafana_user: annotation-viewer
+        grafana_password: test-viewer-password
+        annotation_id: "{{ point.annotation.id }}"
+        text: Unauthorized change
+      register: denied
+      failed_when: denied.status | default(0) != 403
+
+    - name: Check panel results
+      ansible.builtin.assert:
+        that:
+          - panel.annotations == [point.annotation | combine(marker_fields)]
+          - point.annotation.panel_id == 1
+          - point.annotation.dashboard_uid == 'annotation-test'
+          - point.annotation.time == point.annotation.time_end
+  always:
+    - name: Delete the point annotation
+      community.grafana.grafana_annotation:
+        annotation_id: "{{ point.annotation.id }}"
+        state: absent
+      when: point.annotation.id is defined
+
+    - name: Delete the dashboard
+      community.grafana.grafana_dashboard:
+        uid: annotation-test
+        state: absent
+      when: dashboard is changed
+
+    - name: Delete the test viewer
+      community.grafana.grafana_user:
+        login: annotation-viewer
+        state: absent
+      when: viewer is defined and viewer is changed
