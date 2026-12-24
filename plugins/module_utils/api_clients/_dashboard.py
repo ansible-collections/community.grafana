@@ -43,7 +43,10 @@ class DashboardAPI(GrafanaApi):
         hits = (
             self.client.request("GET", f"/api/search?dashboardIds={dashboard_id}") or []
         )
-        return next((hit["uid"] for hit in hits if hit["id"] == dashboard_id), None)
+        for hit in hits:
+            if hit["id"] == dashboard_id:
+                return hit["uid"]
+        return None
 
     def search_dashboards(
         self,

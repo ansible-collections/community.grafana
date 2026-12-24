@@ -56,7 +56,7 @@
     - name: Check panel results
       ansible.builtin.assert:
         that:
-          - panel.annotations == [point.annotation]
+          - panel.annotations == [point.annotation | combine(marker_fields)]
           - point.annotation.panel_id == 1
           - point.annotation.dashboard_uid == 'annotation-test'
           - point.annotation.time == point.annotation.time_end

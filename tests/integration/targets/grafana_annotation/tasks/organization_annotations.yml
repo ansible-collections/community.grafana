@@ -47,7 +47,7 @@
           - second_check is changed
           - first.annotation.id != second.annotation.id
           - matches is not changed and matches.annotations | length == 2
-          - first.annotation in matches.annotations
+          - first.annotation | combine(marker_fields) in matches.annotations
           - first.annotation.correlation_key == 'release:42/build'
 
     - name: Predict update
@@ -107,11 +107,11 @@
     - name: Check updates and deletion
       ansible.builtin.assert:
         that:
-          - predicted is changed and original.annotations == [first.annotation]
+          - predicted is changed and original.annotations == [first.annotation | combine(marker_fields)]
           - updated is changed and repeated is not changed
           - updated.annotation == predicted.annotation
           - updated.annotation.text == 'Completed'
-          - predicted_delete is changed and before_delete.annotations == [updated.annotation]
+          - predicted_delete is changed and before_delete.annotations == [updated.annotation | combine(marker_fields)]
           - deleted is changed and absent is not changed
           - repeated_check is not changed
           - absent_check is not changed

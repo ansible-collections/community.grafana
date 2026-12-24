@@ -169,3 +169,15 @@ class TestAnnotation(ModuleTestCase):
         result = run_module(main, grafana_args(text="test"), expect_success=False)
         assert "123" in result["msg"]
         assert len(api.sent("POST", PATH)) == 1
+
+    @pytest.mark.parametrize("state", ["present", "absent"])
+    @pytest.mark.parametrize(
+        "marker", [dict(alertUID="test"), dict(alertId=5), dict(newState="Alerting")]
+    )
+    def test_protect_alert(self, api, state, marker):
+        api.route("GET", PATH + "/1", dict(id=1, **marker))
+        result = run_module(
+            main, grafana_args(state=state, annotation_id=1), expect_success=False
+        )
+        assert "Annotation 1 belongs to an alert" in result["msg"]
+        assert api.calls() == [("GET", PATH + "/1")]

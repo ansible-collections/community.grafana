@@ -6,12 +6,12 @@ __metaclass__ = type
 
 DOCUMENTATION = """
 module: grafana_annotation_info
-author: Ansible Community (@ansible-community)
+author: Ron Gershburg (@ronger4)
 version_added: 3.1.0
 short_description: Find Grafana annotations
 description:
-  - Find Grafana annotations in one organization with the legacy HTTP API.
-  - This module excludes alert annotations.
+  - Find Grafana annotations in one organization.
+  - Results can include alert state changes and user-created annotations.
   - The account needs read access to the requested annotations.
   - The module retries temporary annotation request failures after one and two seconds.
 extends_documentation_fragment:
@@ -19,8 +19,15 @@ extends_documentation_fragment:
   - community.grafana.org_resource
   - community.grafana.annotation_resource
 options:
+  type:
+    type: str
+    choices: [all, annotation, alert]
+    default: all
+    description:
+      - Use V(all) for both types, V(annotation) for user-created annotations or V(alert) for alert events.
+      - With O(annotation_id), a type mismatch returns an empty list.
   annotation_id:
-    description: The numeric annotation ID. Use this option alone without search filters.
+    description: The numeric annotation ID. Only O(type) can accompany this lookup as a filter.
   tags:
     description: All specified tags must match. Use plain tags or C(key:value) pairs with one colon.
   time_from:
@@ -34,14 +41,22 @@ options:
     description:
       - Return at most this many annotations. The maximum is 10000.
       - Without a limit, the module increases the request size until Grafana returns all matches.
-      - The legacy API has no page cursor. If more than 10000 records match, narrow the search or set a limit.
+      - If more than 10000 records match, narrow the search or set a limit.
 """
 
 EXAMPLES = """
+- name: Find recent alert events
+  community.grafana.grafana_annotation_info:
+    url: https://grafana.example.com
+    grafana_api_key: "{{ grafana_token }}"
+    type: alert
+    limit: 10
+
 - name: Find deployment markers
   community.grafana.grafana_annotation_info:
     url: https://grafana.example.com
     grafana_api_key: "{{ grafana_token }}"
+    type: annotation
     correlation_key: release-123
     tags: [deployment]
   register: markers
@@ -54,6 +69,30 @@ annotations:
   elements: dict
   returned: always
   contains:
+    type:
+      description: Event type, either C(annotation) or C(alert).
+      type: str
+      returned: always
+    alert_id:
+      description: Numeric alert rule ID or null.
+      type: int
+      returned: always
+    alert_uid:
+      description: Alert rule UID or null.
+      type: str
+      returned: always
+    alert_name:
+      description: Alert rule name or null.
+      type: str
+      returned: always
+    previous_state:
+      description: Previous alert state or null.
+      type: str
+      returned: always
+    new_state:
+      description: New alert state or null.
+      type: str
+      returned: always
     id:
       description: Grafana annotation ID.
       type: int
@@ -129,8 +168,21 @@ class AnnotationInfoModule(GrafanaRestModule):
         p = self.params
         if p["annotation_id"]:
             row = self.api.get_by_id(p["annotation_id"])
-            return [Annotation.from_response(row).to_output()] if row else []
-        return [Annotation.from_response(row).to_output() for row in self.api.search(p)]
+            if not row:
+                return []
+            event = Annotation.to_info(row)
+            return [event] if p["type"] in ("all", event["type"]) else []
+        rows = self.api.search(
+            annotation_type=p["type"],
+            dashboard_uid=p["dashboard_uid"],
+            panel_id=p["panel_id"],
+            tags=p["tags"],
+            correlation_key=p["correlation_key"],
+            time_from=p["time_from"],
+            time_to=p["time_to"],
+            limit=p["limit"],
+        )
+        return [Annotation.to_info(row) for row in rows]
 
 
 def setup_module_object():
@@ -152,7 +204,10 @@ def setup_module_object():
     argument_spec.update(OrgResource.argument_spec())
     argument_spec.update(AnnotationResource.argument_spec())
     argument_spec.update(
-        time_from=dict(type="int"), time_to=dict(type="int"), limit=dict(type="int")
+        type=dict(type="str", choices=["all", "annotation", "alert"], default="all"),
+        time_from=dict(type="int"),
+        time_to=dict(type="int"),
+        limit=dict(type="int"),
     )
     module = AnsibleModule(
         argument_spec=argument_spec,
@@ -165,6 +220,8 @@ def setup_module_object():
         + [["annotation_id", key] for key in filters],
     )
     AnnotationResource.validate(module)
+    if module.params["type"] is None:
+        module.fail_json(msg="type cannot be null.")
     start, end = module.params["time_from"], module.params["time_to"]
     if (start is None) != (end is None):
         module.fail_json(msg="time_from and time_to must both have values.")

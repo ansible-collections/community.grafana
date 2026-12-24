@@ -6,12 +6,12 @@ __metaclass__ = type
 
 DOCUMENTATION = """
 module: grafana_annotation
-author: Ansible Community (@ansible-community)
+author: Ron Gershburg (@ronger4)
 version_added: 3.1.0
 short_description: Manage Grafana annotations
 description:
-  - Manage Grafana annotations in one organization with the legacy HTTP API.
-  - This module excludes alert annotations.
+  - Manage Grafana annotations in one organization.
+  - The module protects alert history by rejecting changes to alert events.
 extends_documentation_fragment:
   - community.grafana.rest_api_client
   - community.grafana.org_resource
@@ -123,9 +123,6 @@ from ansible_collections.community.grafana.plugins.module_utils.models._annotati
     Annotation,
     DesiredAnnotation,
 )
-from ansible_collections.community.grafana.plugins.module_utils.models._comparison import (
-    matches,
-)
 from ansible_collections.community.grafana.plugins.module_utils._arg_spec_fragments import (
     AnnotationResource,
     RestApiClient,
@@ -154,8 +151,12 @@ class AnnotationModule(GrafanaRestModule):
 
         annotation_id = self.params["annotation_id"]
         row = self.api.get_by_id(annotation_id) if annotation_id else None
+        if row and Annotation.is_alert(row):
+            module.fail_json(
+                msg=f"Annotation {annotation_id} belongs to an alert. Only user-created annotations can be modified."
+            )
         self.existing = Annotation.from_response(row) if row else None
-        self.desired = DesiredAnnotation(self.params)
+        self.desired = DesiredAnnotation.from_params(self.params)
 
     def save(self, annotation: Annotation):
         """Save an annotation and read the values that Grafana assigned.
@@ -168,6 +169,7 @@ class AnnotationModule(GrafanaRestModule):
         """
         annotation_id = annotation.id
         if annotation_id is None:
+            # A timeout can occur after Grafana saves the event. A retry could duplicate it.
             response = self.api.create(annotation.to_payload())
             annotation_id = response["id"]
         else:
@@ -197,7 +199,7 @@ def do_present_state(am: AnnotationModule, result: dict, module: AnsibleModule):
     except ValueError as error:
         module.fail_json(msg=str(error))
 
-    if existing and matches(existing, updated):
+    if existing and updated.matches(existing):
         result["msg"] = f"Annotation {existing.id} unchanged"
         result["annotation"] = existing.to_output()
         return
@@ -209,8 +211,8 @@ def do_present_state(am: AnnotationModule, result: dict, module: AnsibleModule):
     result["msg"] = f"{label} {action}"
     result["annotation"] = saved.to_output()
     result["diff"] = {
-        "before": existing.to_output() if existing else None,
-        "after": result["annotation"],
+        "before": existing.to_diff() if existing else None,
+        "after": saved.to_diff(),
     }
 
 
@@ -228,7 +230,7 @@ def do_absent_state(am: AnnotationModule, result: dict, module: AnsibleModule):
         return
     result["msg"] = f"Annotation {am.existing.id} deleted"
     result["changed"] = True
-    result["diff"] = {"before": am.existing.to_output(), "after": None}
+    result["diff"] = {"before": am.existing.to_diff(), "after": None}
     if not module.check_mode:
         am.api.delete(am.existing.id)
 

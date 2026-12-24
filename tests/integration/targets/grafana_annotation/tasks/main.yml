@@ -1,5 +1,13 @@
 ---
 - name: Test annotation modules
+  vars:
+    marker_fields:
+      type: annotation
+      alert_id: null
+      alert_uid: null
+      alert_name: null
+      previous_state: null
+      new_state: null
   module_defaults:
     community.grafana.grafana_annotation: &credentials
       grafana_url: "{{ grafana_url }}"
@@ -14,6 +22,9 @@
 
     - name: Test dashboard and panel filters and viewer permissions
       ansible.builtin.include_tasks: dashboard_annotations.yml
+
+    - name: Test alert event filters and write protection
+      ansible.builtin.include_tasks: alert_annotations.yml
 
     - name: Verify authentication failures
       community.grafana.grafana_annotation_info:
