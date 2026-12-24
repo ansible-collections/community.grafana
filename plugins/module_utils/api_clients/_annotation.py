@@ -3,7 +3,6 @@ from __future__ import absolute_import, division, print_function
 
 __metaclass__ = type
 
-from typing import Union
 from urllib.parse import urlencode
 
 from ansible.module_utils.api import retry_with_delays_and_condition
@@ -34,6 +33,14 @@ class AnnotationAPI(GrafanaApi):
     LIST_PATH = "/api/annotations"
     GET_BY_UID_PATH = "/api/annotations/"
 
+    UPDATE_OPERATION = "PATCH"
+
+    def _request(self, method, path, data=None):
+        """Retry reads and repeatable writes after temporary failures."""
+        if method in ("GET", "PATCH", "DELETE"):
+            return self._retry(self.client.request, method, path, data)
+        return super()._request(method, path, data)
+
     @staticmethod
     @retry_with_delays_and_condition((1, 2), should_retry_error=_temporary_error)
     def _retry(operation, *args):
@@ -63,7 +70,7 @@ class AnnotationAPI(GrafanaApi):
         Raises:
             GrafanaAPIError: The request failed.
         """
-        row = self._retry(self.get_by_uid, str(annotation_id))
+        row = self.get_by_uid(annotation_id)
         if row is None:
             return None
         # Grafana 11 omits the dashboard UID on a lookup by ID.
@@ -123,11 +130,7 @@ class AnnotationAPI(GrafanaApi):
         size = limit or 100
         while True:
             query["limit"] = size
-            rows = self._retry(
-                self.client.request,
-                "GET",
-                self.LIST_PATH + "?" + urlencode(query, doseq=True),
-            )
+            rows = self.list(path=self.LIST_PATH + "?" + urlencode(query, doseq=True))
             if limit or len(rows) < size:
                 return rows
             if size > MAX_RESULTS:
@@ -135,24 +138,3 @@ class AnnotationAPI(GrafanaApi):
                     f"More than {MAX_RESULTS} annotations match. Narrow the search interval or set limit."
                 )
             size = min(size * 2, MAX_RESULTS + 1)
-
-    def update(self, uid: Union[str, int], payload: dict):
-        """Update the writable fields with PATCH.
-
-        Args:
-            uid: The numeric ID of the annotation.
-            payload: The fields to update.
-
-        Returns:
-            The response from Grafana.
-        """
-        path = self._format_path("GET_BY_UID_PATH", str(uid))
-        return self._retry(self.client.request, "PATCH", path, payload)
-
-    def delete(self, uid: Union[str, int]):
-        """Delete one annotation and tolerate concurrent deletion.
-
-        Args:
-            uid: The numeric ID of the annotation.
-        """
-        return self._retry(super().delete, str(uid))
