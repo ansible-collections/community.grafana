@@ -23,6 +23,7 @@
 - name: Create victorops contact point (idempotency)
   register: result
   community.grafana.grafana_contact_point:
+    enforce_secure_data: false
     uid: victorops
     name: victorops
     type: victorops

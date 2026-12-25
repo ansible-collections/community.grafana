@@ -23,6 +23,7 @@
 - name: Create alertmanager contact point (idempotency)
   register: result
   community.grafana.grafana_contact_point:
+    enforce_secure_data: false
     uid: alertmanager
     name: alertmanager
     type: alertmanager
