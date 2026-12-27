@@ -56,7 +56,7 @@ Community Package inclusion requirements.
 This collection is currently testing the modules against the following versions:
 
 ```yaml
-grafana_version: ["13.4.0", "12.4.17", "11.6.16"]
+grafana_version: ["13.4.1", "12.4.18", "11.6.16"]
 ansible_version: ["devel", "stable-2.22", "stable-2.21", "stable-2.20", "stable-2.19"]
 ```
 
