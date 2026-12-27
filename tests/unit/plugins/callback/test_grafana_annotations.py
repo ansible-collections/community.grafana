@@ -106,21 +106,19 @@ class TestCallbackEvents:
         ]
         assert annotation["text"].startswith("Started playbook deploy.yml")
 
-    def test_task_failures_off_by_default(self, make_callback, open_url):
-        make_callback().v2_runner_on_failed(failed_result())
+    def test_disable_task_failure_annotations(self, make_callback, open_url):
+        callback = make_callback(task_failure_annotations=False)
+        callback.v2_runner_on_failed(failed_result())
         open_url.assert_not_called()
 
-    def test_check_mode_off_by_default(self, make_callback, monkeypatch):
+    def test_disable_check_mode_annotations(self, make_callback, monkeypatch):
         monkeypatch.setattr(grafana_annotations.context, "CLIARGS", {"check": True})
-        assert make_callback().disabled
+        assert make_callback(annotate_check_mode=False).disabled
 
     def test_preview_per_panel(self, make_callback, open_url, monkeypatch):
         monkeypatch.setattr(grafana_annotations.context, "CLIARGS", {"check": True})
-        callback = make_callback(
-            annotate_check_mode=True,
-            task_failure_annotations=True,
-            grafana_panel_ids=[1, 2],
-        )
+        callback = make_callback(grafana_panel_ids=[1, 2])
+        assert not callback.disabled
         callback.v2_runner_on_failed(failed_result())
         assert [a["tags"].count("preview") for a in sent_annotations(open_url)] == [
             1,
@@ -128,7 +126,7 @@ class TestCallbackEvents:
         ]
 
     def test_runner_on_failed(self, make_callback, open_url):
-        callback = make_callback(task_failure_annotations=True)
+        callback = make_callback()
 
         callback.v2_runner_on_failed(failed_result())
 
@@ -149,14 +147,14 @@ class TestCallbackEvents:
         result._task = mock.Mock(no_log=task_no_log)
         result._task.__str__ = mock.Mock(return_value="private name")
         result._result["_ansible_no_log"] = not task_no_log
-        make_callback(task_failure_annotations=True).v2_runner_on_failed(result)
+        make_callback().v2_runner_on_failed(result)
         text = sent_annotations(open_url)[0]["text"]
         assert "private name" not in text
         assert "boom" not in text
         assert "[no_log]" in text
 
     def test_runner_on_failed_ignore_errors(self, make_callback, open_url):
-        callback = make_callback(task_failure_annotations=True)
+        callback = make_callback()
 
         callback.v2_runner_on_failed(failed_result(), ignore_errors=True)
 
@@ -166,7 +164,6 @@ class TestCallbackEvents:
         callback = make_callback(
             grafana_dashboard_id="12",
             grafana_panel_ids=["1", "4"],
-            task_failure_annotations=True,
         )
 
         callback.v2_playbook_on_start(mock.Mock(_file_name="site.yml"))
@@ -219,7 +216,7 @@ class TestCallbackEvents:
 
     def test_send_error_is_reported(self, make_callback, open_url, display):
         open_url.side_effect = Exception("connection refused")
-        callback = make_callback(task_failure_annotations=True)
+        callback = make_callback()
 
         callback.v2_runner_on_failed(failed_result())
 

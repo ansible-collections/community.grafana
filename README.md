@@ -165,8 +165,8 @@ callbacks_enabled = community.grafana.grafana_annotations
 
 [callback_grafana_annotations]
 grafana_url = https://grafana.example.com/api/annotations
-task_failure_annotations = false
-annotate_check_mode = false
+task_failure_annotations = true
+annotate_check_mode = true
 ```
 
 Set the `GRAFANA_API_KEY` environment variable to a [Grafana service account token](https://grafana.com/docs/grafana/latest/administration/service-accounts/).
@@ -176,15 +176,16 @@ To see failed playbooks, add an [annotation query](https://grafana.com/docs/graf
 Select the `-- Grafana --` data source. Set **Filter by** to **Tags**. Enter `ansible_status_failed`.
 If a rescue block handles the only failure, the final report has the `ansible_status_rescued` tag instead.
 
+Both options default to `true`. Existing configurations continue to report task failures and check-mode runs.
+
 | Option | Behavior when set to `true` |
 | --- | --- |
 | `task_failure_annotations` | Add a marker for each failed task and host unless the task ignores errors. The marker remains after a successful rescue. |
 | `annotate_check_mode` | Send annotations for `ansible-playbook --check`. Each annotation has the `preview` tag. |
 
-**Upgrade note**
+Set `task_failure_annotations = false` to send only the playbook start and final report.
+Set `annotate_check_mode = false` to skip all annotations during check mode.
 
-Both options now default to `false`. By default, check mode sends no annotations.
-To restore the previous reporting behavior, set both options to `true`.
 If task results contain sensitive data, use `no_log: true` to hide the task name and result.
 
 ## Testing and Development

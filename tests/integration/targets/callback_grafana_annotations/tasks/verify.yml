@@ -10,9 +10,9 @@
       GRAFANA_URL: "{{ annotations_url }}"
       GRAFANA_USER: "{{ grafana_username }}"
       GRAFANA_PASSWORD: "{{ grafana_password }}"
-    # Leave each option unset unless the scenario enables it.
-    - "{{ {'GRAFANA_TASK_FAILURE_ANNOTATIONS': 'true'} if scenario.task_events | default(false) else {} }}"
-    - "{{ {'GRAFANA_ANNOTATE_CHECK_MODE': 'true'} if scenario.preview | default(false) else {} }}"
+    # Leave each option unset unless the scenario overrides it.
+    - "{{ {'GRAFANA_TASK_FAILURE_ANNOTATIONS': scenario.task_events} if scenario.task_events is defined else {} }}"
+    - "{{ {'GRAFANA_ANNOTATE_CHECK_MODE': scenario.annotate_check_mode} if scenario.annotate_check_mode is defined else {} }}"
   register: playbook_run
   changed_when: false
   # Check the exit code after the query so cleanup also runs on unexpected failures.
@@ -36,7 +36,7 @@
           - playbook_run.rc == scenario.rc | default(0)
         fail_msg: "{{ scenario }} returned {{ playbook_run.rc }}. {{ playbook_run.stderr }}"
 
-    - name: Verify that check mode suppresses all annotations by default
+    - name: Verify that disabling check-mode annotations suppresses all events
       ansible.builtin.assert:
         that:
           - events | length == 0
@@ -48,7 +48,7 @@
         that:
           - playbook_name in item.tags
           - playbook_name in item.text
-          - "('preview' in item.tags) == (scenario.preview | default(false))"
+          - "('preview' in item.tags) == (scenario.check | default(false))"
           - "'confidential-result' not in item.text"
       loop: "{{ events }}"
       loop_control:

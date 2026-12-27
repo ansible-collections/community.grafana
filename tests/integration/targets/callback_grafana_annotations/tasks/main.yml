@@ -34,21 +34,17 @@
         loop_var: scenario
       loop:
         - {tag: success, status: OK}
-        - {tag: failure, rc: 2, status: FAILED}
-        - {tag: failure, rc: 2, status: FAILED, task_events: true, failure_text: Deployment failed}
-        - {tag: ignored, status: OK, task_events: true}
-        - {tag: rescued, status: RESCUED}
-        - {tag: rescued, status: RESCUED, task_events: true, failure_text: "[no_log]"}
+        - {tag: failure, rc: 2, status: FAILED, failure_text: Deployment failed}
+        - {tag: failure, rc: 2, status: FAILED, task_events: false}
+        - {tag: ignored, status: OK}
+        - {tag: rescued, status: RESCUED, failure_text: "[no_log]"}
+        - {tag: rescued, status: RESCUED, task_events: false}
         - {tag: unreachable, rc: 4, status: UNREACHABLE}
-        - {tag: success, check: true}
-        - {tag: success, check: true, preview: true, status: OK}
-        - tag: failure
-          rc: 2
-          check: true
-          preview: true
-          status: FAILED
-          task_events: true
-          failure_text: Deployment failed
+        - {tag: success, check: true, status: OK}
+        - {tag: success, check: true, annotate_check_mode: false}
+        - {tag: failure, rc: 2, check: true, status: FAILED, failure_text: Deployment failed}
+        - {tag: failure, rc: 2, check: true, status: FAILED, task_events: false}
+        - {tag: failure, rc: 2, check: true, annotate_check_mode: false}
   always:
     - name: Remove the temporary directory
       ansible.builtin.file:

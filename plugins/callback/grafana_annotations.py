@@ -39,7 +39,7 @@ DOCUMENTATION = """
           - A later rescue does not remove the annotation.
           - Task results can contain sensitive data. Use C(no_log) to hide the task name and result.
         type: bool
-        default: false
+        default: true
         env:
           - name: GRAFANA_TASK_FAILURE_ANNOTATIONS
         ini:
@@ -49,7 +49,7 @@ DOCUMENTATION = """
         description:
           - Send annotations with the C(preview) tag when you run a playbook with C(--check).
         type: bool
-        default: false
+        default: true
         env:
           - name: GRAFANA_ANNOTATE_CHECK_MODE
         ini:
@@ -141,8 +141,8 @@ EXAMPLES = r"""
 
 # [callback_grafana_annotations]
 # grafana_url = https://grafana.example.com/api/annotations
-# task_failure_annotations = false
-# annotate_check_mode = false
+# task_failure_annotations = true
+# annotate_check_mode = true
 """
 
 import json
