@@ -140,6 +140,11 @@ In your playbooks, you can set [module defaults](https://github.com/ansible/ansi
         is_admin: true
 ```
 
+### Event-Driven Ansible
+
+Use the [Grafana reference rulebook](extensions/eda/README.md) to start an approved job for a firing alert.
+The example limits repeated job launches and reports alert identifiers.
+
 ## Testing and Development
 
 If you want to develop new content for this collection or improve what's already here, the easiest way to work on the collection is to clone it into one of the configured [`COLLECTIONS_PATHS`](https://docs.ansible.com/ansible/latest/reference_appendices/config.html#collections-paths), and work on it there.
