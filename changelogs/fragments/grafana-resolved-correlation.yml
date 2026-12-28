@@ -1,0 +1,3 @@
+---
+minor_changes:
+  - Add the ``grafana_resolved_correlation`` reference rulebook and sample playbook to report resolved Grafana incidents in Event-Driven Ansible.

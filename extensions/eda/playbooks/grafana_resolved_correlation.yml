@@ -1,0 +1,38 @@
+---
+- name: Record the Grafana alert resolution
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    timestamp_pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$'
+  tasks:
+    - name: Validate the identifiers and timestamps
+      ansible.builtin.assert:
+        that:
+          - grafana_alert_fingerprint is defined
+          - grafana_alert_fingerprint is string
+          - grafana_alert_fingerprint is match('^[0-9a-f]{16}$')
+          - grafana_incident_id is defined
+          - grafana_incident_id is string
+          - grafana_incident_id is match('^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$')
+          - grafana_change_id is defined
+          - grafana_change_id is string
+          - grafana_change_id is match('^([A-Za-z0-9][A-Za-z0-9_.-]{0,63})?$')
+          - grafana_alert_starts_at is defined
+          - grafana_alert_starts_at is string
+          - grafana_alert_starts_at is match(timestamp_pattern)
+          - grafana_alert_ends_at is defined
+          - grafana_alert_ends_at is string
+          - grafana_alert_ends_at is match(timestamp_pattern)
+          - grafana_alert_ends_at != '0001-01-01T00:00:00Z'
+        quiet: true
+
+    - name: Report the alert resolution
+      ansible.builtin.debug:
+        msg:
+          transition: firing to resolved
+          fingerprint: "{{ grafana_alert_fingerprint }}"
+          incident_id: "{{ grafana_incident_id }}"
+          change_id: "{{ grafana_change_id }}"
+          starts_at: "{{ grafana_alert_starts_at }}"
+          ends_at: "{{ grafana_alert_ends_at }}"

@@ -1,0 +1,74 @@
+---
+- name: Correlate Grafana alerts with their resolutions
+  hosts: localhost
+  default_events_ttl: 24 hours
+  sources:
+    - name: Grafana
+      ansible.eda.webhook:
+        host: 127.0.0.1
+        port: 5000
+      filters:
+        - eda.builtin.event_splitter:
+            splitter_key: payload.alerts
+        - eda.builtin.json_filter:
+            exclude_keys:
+              - grafana_resolution
+  rules:
+    - name: Match a resolution to the same alert occurrence
+      condition:
+        all:
+          - >-
+            events.opened << event.status == "firing" and
+            event.labels.service == "example-api" and
+            event.fingerprint is match("^[0-9a-f]{16}$") and
+            event.annotations.incident_id is match("^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$") and
+            event.startsAt is match("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$") and
+            (event.labels.alertname == "HighMemoryUsage" or
+             (event.labels.alertname == "HighDiskUsage" and
+              event.labels.approval_required == "true" and
+              event.annotations.change_id is match("^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")))
+          - >-
+            events.closed << event.status == "resolved" and
+            event.labels.service == "example-api" and
+            event.labels.alertname == events.opened.labels.alertname and
+            event.fingerprint == events.opened.fingerprint and
+            event.annotations.incident_id == events.opened.annotations.incident_id and
+            event.startsAt == events.opened.startsAt and
+            event.endsAt != "0001-01-01T00:00:00Z" and
+            event.endsAt is match("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$") and
+            (event.labels.alertname == "HighMemoryUsage" or
+             (event.labels.approval_required == "true" and
+              event.annotations.change_id == events.opened.annotations.change_id))
+      # Only single-event rules support once_within.
+      action:
+        post_event:
+          event:
+            grafana_resolution: true
+            fingerprint: "{{ events.opened.fingerprint | tojson }}"
+            incident_id: "{{ events.opened.annotations.incident_id | tojson }}"
+            change_id: "{{ (events.opened.annotations.change_id if events.opened.labels.alertname == 'HighDiskUsage' else '') | tojson }}"
+            started: "{{ events.opened.startsAt | tojson }}"
+            ended: "{{ events.closed.endsAt | tojson }}"
+
+    - name: Report the resolution once per alert occurrence
+      condition: event.grafana_resolution == true
+      throttle:
+        once_within: 10 minutes
+        group_by_attributes:
+          - event.fingerprint
+          - event.incident_id
+          - event.change_id
+          - event.started
+      action:
+        run_job_template:
+          name: grafana_resolved_correlation
+          organization: Default
+          include_events: false
+          job_args:
+            limit: localhost
+            extra_vars:
+              grafana_alert_fingerprint: "{{ event.fingerprint | tojson }}"
+              grafana_incident_id: "{{ event.incident_id | tojson }}"
+              grafana_change_id: "{{ event.change_id | tojson }}"
+              grafana_alert_starts_at: "{{ event.started | tojson }}"
+              grafana_alert_ends_at: "{{ event.ended | tojson }}"
