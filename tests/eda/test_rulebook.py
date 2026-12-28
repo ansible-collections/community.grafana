@@ -207,7 +207,7 @@ def test_incident_handoff(tmp_path):
 def test_handoff_identifiers():
     from ansible_rulebook.util import substitute_variables
 
-    _, _, rule = load_rulebook(HANDOFF)
+    _ruleset, _source, rule = load_rulebook(HANDOFF)
     workflow = rule["action"]["run_workflow_template"]
     event = {
         "fingerprint": "1234567890123456",
