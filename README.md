@@ -142,8 +142,8 @@ In your playbooks, you can set [module defaults](https://github.com/ansible/ansi
 
 ### Event-Driven Ansible
 
-Use the [Grafana reference rulebook](extensions/eda/README.md) to start an approved job for a firing alert.
-The example limits repeated job launches and reports alert identifiers.
+Use the [Grafana reference rulebook](extensions/eda/README.md) to launch a job in Ansible Automation Platform when an approved alert fires.
+The sample playbook reports the alert fingerprint and optional incident ID on `localhost`.
 
 ## Testing and Development
 

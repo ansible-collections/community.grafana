@@ -1,68 +1,113 @@
 # Start an approved job from a Grafana alert
 
 This example connects self-managed Grafana OSS or Enterprise to Red Hat Ansible Automation Platform (AAP).
-The [Event-Driven Ansible (EDA) rulebook](rulebooks/grafana_bounded_remediation.yml) checks each alert in a webhook notification.
-The [sample playbook](playbooks/grafana_bounded_remediation.yml) checks and reports the identifiers on `localhost`.
-It makes no changes to managed hosts. The example works without a Grafana callback plugin.
+The [Event-Driven Ansible (EDA) rulebook](rulebooks/grafana_bounded_remediation.yml) checks each alert in a notification.
+For each match, it requests a job from a fixed template.
+The [sample playbook](playbooks/grafana_bounded_remediation.yml) checks and reports the alert identifiers on `localhost`.
+It makes no changes to managed hosts.
 
-## Alert requirements
+```text
+Grafana alert rule → Webhook contact point → AAP event stream
+                                                    ↓
+                                          Rulebook activation
+                                                    ↓
+                                    Job template → Playbook
+```
 
-The rulebook accepts only alerts that meet all these conditions.
+## Which alerts start a job?
 
-| Field in each alert | Accepted value |
+| Field in each alert | Required value |
 | --- | --- |
 | `status` | `firing` |
 | `labels.alertname` | `HighMemoryUsage` |
 | `labels.service` | `example-api` |
 | `fingerprint` | 16 lowercase hexadecimal characters |
-| `annotations.incident_id` | Optional. Use 1 to 64 letters or digits in ASCII. After the first character, you can also use dots, underscores and hyphens. |
+| `annotations.incident_id` | Optional. Use 1–64 ASCII letters or digits. After the first character, dots, underscores and hyphens are also valid. |
 
 Grafana calculates the fingerprint from the alert labels.
-If your incident system supplies an incident ID, add it as an alert annotation.
-The job receives only `grafana_alert_fingerprint` and `grafana_incident_id` as extra variables.
-The rulebook sends an empty string for a missing incident ID.
+If your incident system supplies an ID, add it to the alert as the `incident_id` annotation.
+The rulebook passes only `grafana_alert_fingerprint` and `grafana_incident_id` as extra variables.
+If the ID is absent, the playbook receives an empty string and reports `unavailable`.
 
-The first match starts a job. For 10 minutes, the rulebook ignores other matches with the same fingerprint.
-A different fingerprint can start another job immediately. A resolved alert does not reset the timer.
-Each activation maintains its own timer. A restart can clear the timer.
-The timer limits matches even if the job fails.
+**Cooldown.** The first match starts a 10-minute timer for that fingerprint.
+During this time, the activation ignores duplicates, even if the job fails or the alert resolves.
+A different fingerprint can trigger a job immediately.
+Each activation has its own timers. A restart can clear them.
 
-## Configure AAP
+## Set up AAP
 
-Use a Git revision that contains this example for both projects.
-Use a decision environment with the `ansible.eda.webhook` source and the `eda.builtin.event_splitter` filter.
-The local tests use `ansible-rulebook` 1.3.2.
+These steps use AAP 2.7. Use the same Git repository and revision for both projects.
+The revision must contain the `extensions/eda` directory.
 
-1. In **Automation Execution**, create a project from the collection repository in the `Default` organization.
-2. Create the `grafana_bounded_remediation` job template for that project.
-3. Select `extensions/eda/playbooks/grafana_bounded_remediation.yml` and an inventory with only `localhost`.
-4. Set the limit to `localhost`. Enable **Prompt on launch** for extra variables. Disable concurrent jobs.
-5. In **Automation Decisions**, create a project from the same repository.
-6. Create a dedicated Basic Authentication credential for an [AAP event stream](https://docs.redhat.com/en/documentation/red_hat_ansible_automation_platform/2.6/administer-assembly_simplified_event_routing).
-7. Create the event stream with that credential. Copy its HTTPS URL.
-8. Create a rulebook activation for `grafana_bounded_remediation.yml`. Map the `Grafana` source to the event stream.
-9. Select a platform credential with permission to launch only the approved job template.
-10. Start the activation. Check that its status is **Running**.
+### 1. Configure the job in Automation Execution
 
-AAP replaces the local webhook source with the event stream for this activation.
-Always send notifications to the authenticated event stream. Keep credentials out of Git and alert data.
+1. In **Projects**, create a Git project in the `Default` organization.
+2. Wait for the project sync to succeed.
+3. In **Infrastructure → Inventories**, create an inventory with only the host `localhost`.
+4. In **Templates**, create a job template with the following settings.
 
-## Configure Grafana
+| Setting | Value |
+| --- | --- |
+| Name | `grafana_bounded_remediation` |
+| Project and inventory | Select the project and inventory from steps 1 and 3. |
+| Playbook | `extensions/eda/playbooks/grafana_bounded_remediation.yml` |
+| Limit | `localhost` |
+| Extra variables | Enable **Prompt on launch** so EDA can pass the identifiers. |
+| Concurrent jobs | Disabled |
 
-1. Verify that Grafana trusts the certificate of the AAP gateway.
-2. Create a [webhook contact point](https://grafana.com/docs/grafana/latest/alerting/configure-notifications/manage-contact-points/integrations/webhook-notifier/).
-3. Set the URL to the event stream URL. Select `POST` and keep the default JSON payload.
-4. Enter the event stream credentials in the Basic Authentication fields. Keep TLS certificate verification enabled.
+### 2. Configure the two credentials in Automation Decisions
+
+In **Infrastructure → Credentials**, create a separate credential for each connection.
+Keep passwords and tokens out of Git and alert data.
+
+| Connection | Credential type | Configuration |
+| --- | --- | --- |
+| Grafana sends alerts to AAP | Basic Event Stream | Set a dedicated username and password for the Grafana webhook. |
+| EDA launches the job | Red Hat Ansible Automation Platform | Set the controller URL to `https://<gateway>/api/controller/`. Enter an OAuth token. Leave the username and password empty. |
+
+AAP 2.7 [requires token authentication for the controller API](https://docs.redhat.com/en/documentation/red_hat_ansible_automation_platform/2.7/secure-con_api_basic_auth_removal_27).
+Use an account with permission to launch only the approved template.
+[Create a token](https://docs.redhat.com/en/documentation/red_hat_ansible_automation_platform/2.7/secure-proc_controller_create_application) with **Write** scope for that account.
+
+### 3. Connect the rulebook to the event stream
+
+1. In **Event Streams**, create a Basic Event Stream with the webhook credential.
+2. Copy the HTTPS URL for Grafana.
+3. In **Projects**, create an Automation Decisions project from the same Git revision.
+4. After the sync, select **Rulebook Activations → Create rulebook activation**.
+5. Select the Automation Decisions project and `grafana_bounded_remediation.yml`.
+6. Use the gear icon beside **Event streams** to [map the `Grafana` source to your event stream](https://docs.redhat.com/en/documentation/red_hat_ansible_automation_platform/2.7/administer-assembly_simplified_event_routing).
+7. Select the platform credential and the default decision environment.
+8. Create the activation and check that its status is **Running**.
+
+The mapping replaces the local webhook listener for this activation.
+Send alerts to the authenticated event stream URL. You do not need to expose port 5000.
+
+## Send an alert from Grafana
+
+1. Verify that Grafana can resolve the gateway hostname and trusts its TLS certificate.
+2. Create a [webhook contact point](https://grafana.com/docs/grafana/latest/alerting/configure-notifications/manage-contact-points/integrations/webhook-notifier/) with the event stream URL.
+3. Select `POST` and keep the default JSON payload.
+4. Enter the event stream username and password under **Basic Authentication**.
 5. Create a test alert rule named `HighMemoryUsage` with the label `service=example-api`.
-6. Route its notifications to the contact point. Make the alert fire in the test environment.
+6. Route the alert to the contact point through a notification policy.
+7. Trigger the alert in a test environment.
 
-## Verify the connection
+## Verify the result
 
-Check the event stream history, the rule audit and the job output.
-Grafana can group multiple alerts in one request. The rulebook checks the status of each alert separately.
-A contact point test can reach AAP without matching the rule.
+| In AAP | What to check |
+| --- | --- |
+| **Automation Decisions → Event Streams** | **Events received** increases when AAP accepts the request. |
+| **Automation Decisions → Rule Audit** | The rule matches the approved firing alert. A contact point test can reach AAP without matching the rule. |
+| **Automation Execution → Jobs** | The job reports the fingerprint and incident ID with `changed=0`. |
 
-For a repeatable test, save this example as `alerts.json`.
+If the activation fails, open **History** and select the failed instance.
+For a controller `401 Unauthorized` error, check the platform token.
+For a rejected webhook, check the event stream credentials.
+
+### Test the event stream without Grafana
+
+Save this notification as `alerts.json`.
 
 ```json
 {
@@ -77,34 +122,34 @@ For a repeatable test, save this example as `alerts.json`.
 }
 ```
 
-Set `STREAM_URL` to the HTTPS URL and `STREAM_USER` to the credential username.
-Run the command below. Enter the password when curl requests it.
+Set `STREAM_URL` to the event stream HTTPS URL and `STREAM_USER` to the webhook username.
+Enter the password when curl prompts you.
 
 ```sh
 curl --fail-with-body --user "$STREAM_USER" --json @alerts.json "$STREAM_URL"
 ```
 
-- Check that one job reports `c6eadffa33fcdf37` and `INC0012345` with zero changes.
-- Repeat the request within 10 minutes. Check that the job count stays at one.
-- After 10 minutes, repeat the request. Check that a second job starts.
-- Omit `--user "$STREAM_USER"` and repeat the request. Check that AAP rejects the request before it reaches the rulebook.
-- Repeat with an incorrect password. Check for the same rejection.
+| Test | Expected result |
+| --- | --- |
+| Send the example once. | One job reports `c6eadffa33fcdf37` and `INC0012345`. |
+| Change `status` to `resolved`. | No job starts. |
+| Omit `--user "$STREAM_USER"` or supply an incorrect password. | AAP rejects the request before it reaches the rulebook. |
 
 ## Adapt the example
 
-Review the approved labels, identifier formats and cooldown before you change the job.
-Select the template, playbook, inventory and host limit in trusted configuration.
-Never use alert data to select these values. Keep `include_events: false` to exclude the full event from job variables.
-If a job changes hosts, make sure that a repeated run is safe.
+Keep the job template, playbook, inventory and host limit in trusted configuration.
+Never use alert labels to select them.
+Keep `include_events: false` to exclude the full event from job variables.
 
 ## Run the local tests
 
-Use a Python 3.12 virtual environment with Java available. Run these commands from the repository root.
+Use a Python 3.12 virtual environment with Java available.
+Run these commands from the collection root.
 
 ```sh
 python -m pip install ansible-rulebook==1.3.2 ansible-core pytest
 python -m pytest -q tests/eda
 ```
 
-The tests substitute a local source and a debug action. They use a one-second cooldown and run the sample playbook locally.
-They do not require Grafana or AAP.
+The tests use a local event source and a debug action.
+They run the sample playbook locally without Grafana or AAP.

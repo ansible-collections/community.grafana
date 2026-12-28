@@ -66,6 +66,7 @@ def test_grafana_alerts(tmp_path):
         capture_output=True,
         text=True,
         timeout=45,
+        check=False,
     )
     output = result.stdout + result.stderr
     assert result.returncode == 0, output
@@ -113,6 +114,7 @@ def test_sample_playbook():
         capture_output=True,
         text=True,
         timeout=30,
+        check=False,
     )
     assert invalid.returncode != 0
     assert "Report the Grafana alert identifiers" not in invalid.stdout
