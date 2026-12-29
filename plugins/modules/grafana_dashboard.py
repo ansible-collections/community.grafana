@@ -878,10 +878,7 @@ def do_present_state(dm: DashboardModule, result: dict, module: AnsibleModule):
         result["changed"] = True
         action = "updated" if existing else "created"
         result["msg"] = f"Dashboard {updated.title} {action}"
-        result["diff"] = {
-            "before": existing.to_diff() if existing else None,
-            "after": updated.to_diff(),
-        }
+        result["diff"] = Dashboard.diff_model(existing, updated)
         if module.check_mode:
             dashboard = updated
         else:
@@ -916,7 +913,7 @@ def do_absent_state(dm: DashboardModule, result: dict, module: AnsibleModule):
     result["changed"] = True
     result["msg"] = f"Dashboard {existing.label} deleted"
     result["uid"] = existing.uid
-    result["diff"] = {"before": existing.to_diff(), "after": None}
+    result["diff"] = Dashboard.diff_model(existing, None)
     if not module.check_mode:
         dm.api.delete(existing.uid)
 

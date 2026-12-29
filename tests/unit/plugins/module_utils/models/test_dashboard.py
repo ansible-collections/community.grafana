@@ -157,7 +157,19 @@ def test_comparable_state():
 def test_diff_is_the_output():
     dashboard = existing_dashboard()
 
-    assert dashboard.to_diff() == dashboard.to_output()
+    assert dashboard._to_diff() == dashboard.to_output()
+
+
+def test_diff_model_of_an_update():
+    existing = existing_dashboard()
+    updated = DesiredDashboard({"title": "New"}).update(existing)
+
+    diff = Dashboard.diff_model(existing, updated)
+
+    assert diff["before"]["title"] == "Nodes"
+    assert diff["before"]["version"] == 3
+    assert diff["after"]["title"] == "New"
+    assert diff["after"]["version"] == 4
 
 
 def test_update_replaces_the_whole_model():

@@ -29,8 +29,8 @@ class GrafanaModel(ABC):
 
     Subclasses define comparable_state, which says what a save writes, and
     to_output, which says how the modules return the object. matches and
-    to_diff are built on those, and subclasses override them only if their
-    object needs it, for example because it holds secrets.
+    diff_model are built on those, and subclasses override _to_diff only if
+    their object needs it, for example because it holds secrets.
 
     Models are not compared with ==. Two objects can differ, for example in
     their id or version, and still be the same as far as a save is concerned.
@@ -149,7 +149,7 @@ class GrafanaModel(ABC):
             redacted.
         """
 
-    def to_diff(self):
+    def _to_diff(self):
         """
         Format the object for one side of the diff of a module.
 
@@ -158,3 +158,22 @@ class GrafanaModel(ABC):
             should differ from their output.
         """
         return self.to_output()
+
+    @staticmethod
+    def diff_model(before: "GrafanaModel", after: "GrafanaModel"):
+        """
+        Build the diff of a module result from two models.
+
+        Args:
+            before: The model as it is now, or None if it does not exist yet.
+            after: The model as a save would leave the object, or None for a
+                delete.
+
+        Returns:
+            A dict holding the _to_diff view of before under "before" and of
+            after under "after", either one None for a missing side.
+        """
+        return {
+            "before": before._to_diff() if before else None,
+            "after": after._to_diff() if after else None,
+        }

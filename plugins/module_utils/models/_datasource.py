@@ -136,7 +136,7 @@ class Datasource(GrafanaModel):
                 payload[key] = self.response[key]
         return payload
 
-    def to_diff(self):
+    def _to_diff(self):
         """
         Format the datasource for one side of a diff.
 

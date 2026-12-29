@@ -105,4 +105,32 @@ def test_to_dict_is_the_response():
 def test_diff_defaults_to_output():
     thing = Thing({"uid": "a", "name": "x", "secret": "s"})
 
-    assert thing.to_diff() == {"uid": "a", "name": "x"}
+    assert thing._to_diff() == {"uid": "a", "name": "x"}
+
+
+def test_diff_model_of_a_delete():
+    thing = Thing({"uid": "a", "name": "x"})
+
+    assert Thing.diff_model(thing, None) == {
+        "before": {"uid": "a", "name": "x"},
+        "after": None,
+    }
+
+
+def test_diff_model_of_a_create():
+    thing = Thing({"uid": "a", "name": "x"})
+
+    assert Thing.diff_model(None, thing) == {
+        "before": None,
+        "after": {"uid": "a", "name": "x"},
+    }
+
+
+def test_diff_model_of_an_update():
+    before = Thing({"uid": "a", "name": "x"})
+    after = Thing({"uid": "a", "name": "y"})
+
+    assert Thing.diff_model(before, after) == {
+        "before": {"uid": "a", "name": "x"},
+        "after": {"uid": "a", "name": "y"},
+    }
