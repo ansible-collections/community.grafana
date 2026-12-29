@@ -48,6 +48,7 @@ An approver checks the identifiers in the workflow before the sample job can sta
 Add the incident and change IDs as annotations on the Grafana alert rule.
 The rulebook passes only `grafana_alert_fingerprint`, `grafana_incident_id`, and `grafana_change_id` as workflow variables.
 The activation ignores duplicate combinations of these three values for 10 minutes.
+The rulebook can request approval for another incident while the first request waits for approval.
 A different value for any identifier permits a new request. A restart can clear the timers.
 
 Keep the alert names distinct. The direct rule checks for `HighMemoryUsage` and ignores the approval label.

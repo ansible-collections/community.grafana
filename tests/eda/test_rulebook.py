@@ -145,6 +145,7 @@ def test_sample_playbook():
 
 def test_incident_handoff(tmp_path):
     ruleset, source, rule = load_rulebook(HANDOFF)
+    assert ruleset["execution_strategy"] == "parallel"
     (action,) = rule["action"]
     assert action == "run_workflow_template"
     workflow = rule["action"][action]

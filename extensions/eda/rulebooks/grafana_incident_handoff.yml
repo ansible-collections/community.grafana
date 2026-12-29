@@ -1,6 +1,7 @@
 ---
 - name: Request approval for Grafana incidents
   hosts: localhost
+  execution_strategy: parallel
   sources:
     - name: Grafana
       ansible.eda.webhook:
