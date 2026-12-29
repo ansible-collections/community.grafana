@@ -1,0 +1,21 @@
+---
+- name: Check the Grafana alert identifiers
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Validate the fingerprint and optional incident ID
+      ansible.builtin.assert:
+        that:
+          - grafana_alert_fingerprint is defined
+          - grafana_alert_fingerprint is string
+          - grafana_alert_fingerprint is match('^[0-9a-f]{16}$')
+          - grafana_incident_id | default('') is string
+          - grafana_incident_id | default('') is match('^([A-Za-z0-9][A-Za-z0-9_.-]{0,63})?$')
+        quiet: true
+
+    - name: Report the Grafana alert identifiers
+      ansible.builtin.debug:
+        msg:
+          fingerprint: "{{ grafana_alert_fingerprint }}"
+          incident_id: "{{ grafana_incident_id | default('unavailable', true) }}"
