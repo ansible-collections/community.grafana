@@ -517,6 +517,20 @@ class TestPresent(ModuleTestCase):
         assert body["overwrite"] is False
         assert body["message"] == "Rename it"
 
+    def test_update_with_managed_fields_in_the_source(self, api):
+        api.route("GET", DASH_PATH, current_dashboard(OPS, title="Old"))
+        api.route("POST", SAVE_PATH, {"uid": "dash1"})
+        api.route("GET", DASH_PATH, current_dashboard(OPS, version=4))
+
+        run_module(
+            grafana_dashboard.main,
+            grafana_args(content=dict(MODEL, id=123, version=7)),
+        )
+
+        # The id and version of the source are replaced by Grafana's own.
+        body = api.sent("POST", SAVE_PATH)[0].body
+        assert body["dashboard"] == dict(MODEL, id=12, version=3)
+
     @pytest.mark.parametrize(
         "current, folder, sent",
         [

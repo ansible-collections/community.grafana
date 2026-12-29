@@ -573,8 +573,7 @@ class DashboardModule(GrafanaRestModule):
         not a string, or has no title.
 
         Returns:
-            The dashboard JSON with the uid, title and inputs options applied,
-            and without the fields Grafana manages.
+            The dashboard JSON with the uid, title and inputs options applied.
         """
         p = self.params
         model = self._extract_dashboard_model(self._load_dashboard_source())
@@ -585,9 +584,6 @@ class DashboardModule(GrafanaRestModule):
             model["title"] = p["title"]
         if p.get("inputs") is not None:
             model = self.apply_inputs(model, p["inputs"])
-
-        for field in Dashboard.MANAGED_FIELDS:
-            model.pop(field, None)
 
         # Not converted to text: Grafana ignores a uid that is not a string and
         # gives the dashboard a new one, and YAML reads an unquoted 000123 as an

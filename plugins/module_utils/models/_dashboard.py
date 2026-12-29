@@ -162,7 +162,9 @@ class DesiredDashboard(Dashboard):
 
         Args:
             model: The dashboard JSON to save, or for state=absent and
-                state=export only the uid and title to find it by.
+                state=export only the uid and title to find it by. The fields
+                Grafana manages are dropped, so that a dashboard exported from
+                Grafana, which holds them, can be given as is.
             folder: The folder as FolderAPI.find returns it, or None if the
                 folder option is not set.
         """
@@ -170,6 +172,7 @@ class DesiredDashboard(Dashboard):
         if folder is not None:
             meta["folderUid"] = folder["uid"]
             meta["folderTitle"] = folder["title"]
+        model = {k: v for k, v in model.items() if k not in self.MANAGED_FIELDS}
         super().__init__({"dashboard": model, "meta": meta})
 
     def update(self, existing: Optional[Dashboard] = None):

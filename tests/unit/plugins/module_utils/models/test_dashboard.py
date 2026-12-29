@@ -30,6 +30,17 @@ def test_search_result_output():
     assert output["model"] is None
 
 
+def test_desired_drops_managed_fields():
+    exported = {"uid": "abc", "title": "Nodes", "id": 123, "version": 7}
+
+    desired = DesiredDashboard(exported)
+
+    assert desired.model == {"uid": "abc", "title": "Nodes"}
+    assert desired.to_output()["model"] == {"uid": "abc", "title": "Nodes"}
+    # The dashboard JSON given is not changed.
+    assert exported["id"] == 123
+
+
 def test_update_without_changes_matches():
     existing = existing_dashboard()
 
