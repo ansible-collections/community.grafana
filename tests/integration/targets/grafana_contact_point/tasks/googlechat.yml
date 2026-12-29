@@ -23,6 +23,7 @@
 - name: Create googlechat contact point (idempotency)
   register: result
   community.grafana.grafana_contact_point:
+    enforce_secure_data: false
     uid: googlechat
     name: googlechat
     type: googlechat

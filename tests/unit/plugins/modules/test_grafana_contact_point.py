@@ -28,6 +28,14 @@ OTHER_CP = {
     "settings": {"url": "https://hooks.example.com"},
 }
 
+WEBHOOK_CP = {
+    "uid": "webhook",
+    "name": "Webhook",
+    "type": "webhook",
+    "disableResolveMessage": False,
+    "settings": {"url": "[REDACTED]"},
+}
+
 
 def email_args(**params):
     args = {
@@ -35,6 +43,17 @@ def email_args(**params):
         "name": "E-Mail",
         "type": "email",
         "email_addresses": ["a@example.com", "b@example.com"],
+    }
+    args.update(params)
+    return grafana_args(**args)
+
+
+def webhook_args(**params):
+    args = {
+        "uid": "webhook",
+        "name": "Webhook",
+        "type": "webhook",
+        "webhook_url": "https://hooks.example.com",
     }
     args.update(params)
     return grafana_args(**args)
@@ -170,9 +189,72 @@ class TestGrafanaContactPointModule(ModuleTestCase):
 
         put = api.sent("PUT", CP_PATH + "/email")[0]
         assert "X-Disable-Provenance" not in put.headers
-        # provenance is dropped from the new state, so the result differs.
-        assert result["changed"] is True
+        # provenance is ignored on both sides of the comparison.
+        assert result["changed"] is False
         assert result["contact_point"] == EMAIL_CP
+        assert "diff" not in result
+
+    def test_update_provisioned_contact_point_changed(self, patch_fetch_url):
+        provisioned = dict(EMAIL_CP, provenance="api")
+        updated = dict(provisioned, name="Mail")
+        api = fake_grafana([provisioned], [updated])
+        api.route("PUT", CP_PATH + "/email", status=202)
+        patch_fetch_url(api)
+
+        result = run_module(grafana_contact_point.main, email_args(name="Mail"))
+
+        assert result["changed"] is True
+        assert result["contact_point"] == dict(EMAIL_CP, name="Mail")
+        assert result["diff"] == {
+            "before": provisioned,
+            "after": dict(EMAIL_CP, name="Mail"),
+        }
+
+    def test_update_keeps_existing_secrets(self, patch_fetch_url):
+        api = fake_grafana([WEBHOOK_CP], [WEBHOOK_CP])
+        api.route("PUT", CP_PATH + "/webhook", status=202)
+        patch_fetch_url(api)
+
+        result = run_module(
+            grafana_contact_point.main,
+            webhook_args(
+                webhook_url="https://new.example.com",
+                webhook_password="pw",
+                enforce_secure_data=False,
+            ),
+        )
+
+        settings = api.sent("PUT", CP_PATH + "/webhook")[0].body["settings"]
+        # The url is already set, so Grafana keeps it; the password is new.
+        assert settings == {"url": "[REDACTED]", "password": "pw"}
+        assert result["changed"] is False
+        assert "diff" not in result
+
+    def test_update_sends_secrets_by_default(self, patch_fetch_url):
+        api = fake_grafana([WEBHOOK_CP], [WEBHOOK_CP])
+        api.route("PUT", CP_PATH + "/webhook", status=202)
+        patch_fetch_url(api)
+
+        result = run_module(
+            grafana_contact_point.main,
+            webhook_args(webhook_url="https://new.example.com"),
+        )
+
+        settings = api.sent("PUT", CP_PATH + "/webhook")[0].body["settings"]
+        assert settings == {"url": "https://new.example.com"}
+        assert result["changed"] is True
+        assert result["diff"] == {"before": WEBHOOK_CP, "after": WEBHOOK_CP}
+
+    def test_update_enforce_secure_data_without_secrets(self, patch_fetch_url):
+        api = fake_grafana([EMAIL_CP], [EMAIL_CP])
+        api.route("PUT", CP_PATH + "/email", status=202)
+        patch_fetch_url(api)
+
+        result = run_module(
+            grafana_contact_point.main, email_args(enforce_secure_data=True)
+        )
+
+        assert result["changed"] is False
 
     def test_cannot_disable_provisioning(self, patch_fetch_url):
         patch_fetch_url(fake_grafana([dict(EMAIL_CP, provenance="api")]))
