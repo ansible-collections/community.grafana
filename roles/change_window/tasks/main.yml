@@ -1,0 +1,61 @@
+---
+- name: Validate change window inputs
+  ansible.builtin.import_tasks: validate.yml
+
+- name: Record the change window event
+  when: not ansible_check_mode
+  block:
+    - name: Capture the event time in Unix milliseconds before the lookup
+      ansible.builtin.set_fact:
+        __change_window_time: "{{ (now().timestamp() * 1000) | int }}"
+
+    - name: Find the window and check the transition
+      ansible.builtin.include_tasks: lookup.yml
+
+    - name: Report a missing marker after a start delivery failure
+      ansible.builtin.debug:
+        msg: "WARNING - Cannot record {{ change_window_event }} because Grafana did not receive the start marker."
+      when:
+        - change_window_event != 'start'
+        - not __change_window_matches
+
+    - name: Record the operation in Grafana  # noqa: args[module] - The play supplies url through module_defaults.
+      community.grafana.grafana_annotation:
+        annotation_id: "{{ __change_window_starts[0].id if __change_window_close_range else omit }}"
+        time: "{{ omit if __change_window_close_range else __change_window_time }}"
+        time_end: "{{ __change_window_time if __change_window_close_range else omit }}"
+        text: "{{ change_window_summary | default(__change_window_summary) }}"
+        tags: "{{ __change_window_identity + __change_window_events + change_window_tags }}"
+        correlation_key: "{{ change_window_correlation_id }}"
+        dashboard_uid: "{{ change_window_dashboard_uid | default(omit) }}"
+        panel_id: "{{ change_window_panel_id | default(omit) }}"
+      vars:
+        __change_window_close_range: "{{ change_window_format == 'range' and change_window_event != 'start' }}"
+      when: >-
+        (change_window_event == 'start' and not __change_window_matches) or
+        (change_window_event != 'start' and __change_window_starts | length == 1 and not __change_window_terminal)
+
+    - name: Clear the delivery failure after a successful retry or lookup
+      ansible.builtin.set_fact:
+        __change_window_failed_starts: "{{ __change_window_failed_starts | reject('equalto', __change_window_key) | list }}"
+      when:
+        - __change_window_start_failed
+        - change_window_event == 'start' or __change_window_matches | length > 0
+  rescue:
+    - name: Stop on invalid transitions or a required start failure
+      ansible.builtin.fail:
+        msg: "{{ ansible_failed_result.msg | default('Cannot record the change window.') }}"
+      when: >-
+        ansible_failed_task.action not in ['community.grafana.grafana_annotation', 'community.grafana.grafana_annotation_info']
+        or (change_window_event == 'start' and change_window_failure_policy == 'block')
+
+    - name: Remember the failed start for this window on the current host
+      ansible.builtin.set_fact:
+        __change_window_failed_starts: "{{ __change_window_failed_starts | default([]) + [__change_window_key] }}"
+      when: change_window_event == 'start' and not __change_window_start_failed
+
+    - name: Report an annotation delivery failure
+      ansible.builtin.debug:
+        msg: >-
+          WARNING - Cannot record {{ change_window_event }} for {{ change_window_operation }}.
+          Grafana status {{ ansible_failed_result.status | default('unavailable', true) }}.

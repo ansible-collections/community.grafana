@@ -29,6 +29,8 @@ For more information about communication, see the [Ansible communication guide](
 
 Click on the name of a plugin or module to view that content's documentation:
 
+* **Roles**:
+  * [change_window](roles/change_window/README.md) records the start and outcome of an operation in Grafana.
 * **Connection Plugins**:
 * **Filter Plugins**:
 * **Inventory Source**:
