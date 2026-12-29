@@ -1,0 +1,29 @@
+---
+__change_window_outcomes:
+  start: in_progress
+  completed: success
+  failed: failure
+__change_window_identity:
+  - change_window
+  - "operation:{{ change_window_operation }}"
+  - "service:{{ change_window_service }}"
+  - "environment:{{ change_window_environment }}"
+__change_window_events:
+  - "event:{{ change_window_event }}"
+  - "outcome:{{ __change_window_outcomes[change_window_event] }}"
+  - "format:{{ change_window_format }}"
+__change_window_summary: >-
+  {{ change_window_operation }} {{ 'started' if change_window_event == 'start' else change_window_event }}
+  for {{ change_window_service }} in {{ change_window_environment }}
+__change_window_matches: >-
+  {{ __change_window_search.annotations
+     | selectattr('correlation_key', 'equalto', change_window_correlation_id | string)
+     | selectattr('dashboard_uid', 'equalto', change_window_dashboard_uid | default(none))
+     | selectattr('panel_id', 'equalto', (change_window_panel_id | int) if change_window_panel_id is defined else none)
+     | list }}
+__change_window_starts: "{{ __change_window_matches | selectattr('tags', 'contains', 'event:start') | list }}"
+__change_window_terminal: "{{ __change_window_matches | rejectattr('tags', 'contains', 'event:start') | list }}"
+__change_window_key: >-
+  {{ [change_window_correlation_id | string, __change_window_identity, change_window_format,
+      change_window_dashboard_uid | default(none), change_window_panel_id | default(0) | int] | to_json }}
+__change_window_start_failed: "{{ __change_window_key in (__change_window_failed_starts | default([])) }}"
