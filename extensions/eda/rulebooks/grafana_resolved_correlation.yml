@@ -13,53 +13,7 @@
         - eda.builtin.json_filter:
             exclude_keys:
               - grafana_resolution
-              - grafana_valid_interval
   rules:
-    - name: Check the resolution before it can consume a firing alert
-      condition: >-
-        event.status == "resolved" and
-        event.labels.service == "example-api" and
-        event.fingerprint is defined and
-        event.annotations.incident_id is defined and
-        event.endsAt != "0001-01-01T00:00:00Z" and
-        event.startsAt is match("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$") and
-        event.endsAt is match("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$")
-      action:
-        post_event:
-          event:
-            # The rulebook runtime has no to_datetime filter. Compare UTC seconds
-            # and fractional digits separately to preserve nanosecond precision.
-            grafana_valid_interval: >-
-              {%- set times = namespace(values=[]) -%}
-              {%- for stamp in [event.startsAt, event.endsAt] -%}
-                {%- set year = stamp[:4] | int -%}
-                {%- set month = stamp[5:7] | int -%}
-                {%- set day = stamp[8:10] | int -%}
-                {%- set hour = stamp[11:13] | int -%}
-                {%- set minute = stamp[14:16] | int -%}
-                {%- set second = stamp[17:19] | int -%}
-                {%- set zone = '+00:00' if stamp.endswith('Z') else stamp[-6:] -%}
-                {%- set hours = zone[1:3] | int -%}
-                {%- set minutes = zone[4:] | int -%}
-                {%- set leap = year % 4 == 0 and (year % 100 != 0 or year % 400 == 0) -%}
-                {%- set days = [31, 29 if leap else 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31] -%}
-                {%- if year > 0 and 1 <= month <= 12 and 1 <= day <= days[month - 1]
-                      and hour < 24 and minute < 60 and second < 60 and hours < 24 and minutes < 60 -%}
-                  {%- set y = year - 1 -%}
-                  {%- set date = 365 * y + y // 4 - y // 100 + y // 400 + (days[:month - 1] | sum) + day -%}
-                  {%- set offset = (hours * 60 + minutes) * (-1 if zone[0] == '-' else 1) -%}
-                  {%- set utc = ((date * 24 + hour) * 60 + minute - offset) * 60 + second -%}
-                  {%- set fraction = stamp[20: (-1 if stamp.endswith('Z') else -6)].rstrip('0') -%}
-                  {%- set times.values = times.values + [(utc, fraction)] -%}
-                {%- endif -%}
-              {%- endfor -%}
-              {{ times.values | length == 2 and times.values[0] <= times.values[1] }}
-            labels: "{{ event.labels }}"
-            annotations: "{{ event.annotations }}"
-            fingerprint: "{{ event.fingerprint | tojson }}"
-            startsAt: "{{ event.startsAt | tojson }}"
-            endsAt: "{{ event.endsAt | tojson }}"
-
     - name: Match a resolution to the same alert occurrence
       condition:
         all:
@@ -74,12 +28,14 @@
               event.labels.approval_required == "true" and
               event.annotations.change_id is match("^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")))
           - >-
-            events.closed << event.grafana_valid_interval == true and
+            events.closed << event.status == "resolved" and
             event.labels.service == "example-api" and
             event.labels.alertname == events.opened.labels.alertname and
             event.fingerprint == events.opened.fingerprint and
             event.annotations.incident_id == events.opened.annotations.incident_id and
             event.startsAt == events.opened.startsAt and
+            event.endsAt != "0001-01-01T00:00:00Z" and
+            event.endsAt is match("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$") and
             (event.labels.alertname == "HighMemoryUsage" or
              (event.labels.approval_required == "true" and
               event.annotations.change_id == events.opened.annotations.change_id))

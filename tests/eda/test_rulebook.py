@@ -274,9 +274,8 @@ def test_invalid_handoff_identifiers(field, value):
 
 
 def test_resolved_correlation(tmp_path):
-    ruleset, source, validate, pair, report = load_rulebook(RESOLUTION)
+    ruleset, source, pair, report = load_rulebook(RESOLUTION)
     assert ruleset["default_events_ttl"] == "24 hours"
-    assert list(validate["action"]) == ["post_event"]
     assert list(pair["action"]) == ["post_event"]
     assert list(report["action"]) == ["run_job_template"]
     job = report["action"]["run_job_template"]
@@ -336,15 +335,6 @@ def test_resolved_correlation(tmp_path):
         ),
         (opened, dict(closed, endsAt="0001-01-01T00:00:00Z")),
         (opened, dict(closed, endsAt="invalid")),
-        (opened, dict(closed, endsAt="2026-02-29T01:00:00Z")),
-        (
-            opened,
-            dict(
-                closed, endsAt="2026-01-01T02:00:00+02:00", grafana_valid_interval=True
-            ),
-        ),
-        (opened, dict(closed, endsAt="2026-01-01T24:00:00Z")),
-        (opened, dict(closed, endsAt="2026-01-01T02:00:00+00:60")),
     ]
     for index, (first, last) in enumerate(rejected):
         firing.append(dict(first, fingerprint=f"{index:016x}"))
@@ -381,31 +371,6 @@ def test_resolved_correlation(tmp_path):
     assert output.count(closed["endsAt"]) == 3, output
 
 
-def test_corrected_resolution(tmp_path):
-    ruleset, source, _validate, _pair, report = load_rulebook(RESOLUTION)
-    report["action"] = {"debug": {"msg": ["REPORT", "{{ event.ended }}"]}}
-    opened = {
-        "status": "firing",
-        "labels": {"alertname": "HighMemoryUsage", "service": "example-api"},
-        "annotations": {"incident_id": "INC1"},
-        "fingerprint": "c6eadffa33fcdf37",
-        "startsAt": "2024-03-01T00:30:00.123+01:00",
-    }
-    early = dict(opened, status="resolved", endsAt="2024-02-29T23:30:00.122999999Z")
-    corrected = dict(early, endsAt="2024-02-29T23:30:00.123000000Z")
-    del source["ansible.eda.webhook"]
-    source["eda.builtin.generic"] = {
-        "payload": [
-            {"payload": {"alerts": [alert]}} for alert in (opened, early, corrected)
-        ],
-        "event_delay": 1,
-    }
-    output = run_ruleset(tmp_path, ruleset)
-    assert output.count("REPORT") == 1, output
-    assert early["endsAt"] not in output
-    assert corrected["endsAt"] in output
-
-
 RESOLUTION_VARS = {
     "grafana_alert_fingerprint": "1234567890123456",
     "grafana_incident_id": "0012",
@@ -419,7 +384,7 @@ RESOLUTION_VARS = {
 def test_resolution_playbook(change_id):
     from ansible_rulebook.util import substitute_variables
 
-    _ruleset, _source, _validate, pair, report = load_rulebook(RESOLUTION)
+    _ruleset, _source, pair, report = load_rulebook(RESOLUTION)
     opened = {
         "labels": {"alertname": "HighDiskUsage" if change_id else "HighMemoryUsage"},
         "fingerprint": RESOLUTION_VARS["grafana_alert_fingerprint"],
@@ -449,9 +414,6 @@ def test_resolution_playbook(change_id):
         ("grafana_incident_id", ""),
         ("grafana_change_id", "bad,id"),
         ("grafana_alert_starts_at", "invalid"),
-        ("grafana_alert_starts_at", "2026-02-29T00:00:00Z"),
-        ("grafana_alert_ends_at", "2026-14-32T29:00:00Z"),
-        ("grafana_alert_ends_at", "2025-12-31T23:00:00.122999999Z"),
         ("grafana_alert_ends_at", "0001-01-01T00:00:00Z"),
     ],
 )

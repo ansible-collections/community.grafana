@@ -71,15 +71,11 @@ Use the [default Grafana webhook fields](https://grafana.com/docs/grafana/latest
 | For `HighDiskUsage` only | Both alerts must have `labels.approval_required` set to `"true"` and the same valid `annotations.change_id`. |
 
 The resolved alert must include the resolution time in `endsAt`.
-Both timestamps must contain valid dates and times.
-The rulebook accounts for UTC offsets and fractional seconds when it compares the timestamps.
-If the resolution precedes the start, the rulebook keeps the firing alert for a corrected notification.
-An invalid resolution does not start the cooldown.
 The rulebook passes `grafana_alert_fingerprint`, `grafana_incident_id`, `grafana_change_id`, `grafana_alert_starts_at`, and `grafana_alert_ends_at` to the job.
 For `HighMemoryUsage`, the change ID is an empty string.
 
 The activation keeps unmatched events for up to 24 hours. Either alert can arrive first.
-The final rule suppresses duplicate reports for 10 minutes per fingerprint, incident ID, change ID, and start time.
+A second rule suppresses duplicate reports for 10 minutes per fingerprint, incident ID, change ID, and start time.
 A restart can clear pending events and timers.
 Use the identifiers to find the related job or workflow. The rulebook does not query AAP for a run ID.
 
