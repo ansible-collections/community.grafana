@@ -150,6 +150,11 @@ Use the [Grafana reference rulebooks](extensions/eda/README.md) with Ansible Aut
 Start a job directly, request approval, or match a resolved alert to the original incident.
 The sample playbooks report identifiers on `localhost`.
 
+### Grafana annotations
+
+Use the [annotation guide](extensions/annotations/README.md) to display changes and playbook runs beside service metrics.
+See [how to record an approved change](extensions/annotations/README.md#record-an-approved-change) from an Event-Driven Ansible workflow.
+
 ## Testing and Development
 
 If you want to develop new content for this collection or improve what's already here, the easiest way to work on the collection is to clone it into one of the configured [`COLLECTIONS_PATHS`](https://docs.ansible.com/ansible/latest/reference_appendices/config.html#collections-paths), and work on it there.

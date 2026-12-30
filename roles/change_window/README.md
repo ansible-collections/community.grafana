@@ -21,7 +21,8 @@ Run the role on one host for each window.
   gather_facts: false
   module_defaults:
     group/community.grafana.grafana:
-      url: "{{ lookup('ansible.builtin.env', 'GRAFANA_URL') }}"
+      url: "{{ lookup('ansible.builtin.env', 'GRAFANA_BASE_URL') or lookup('ansible.builtin.env', 'GRAFANA_URL') }}"
+      validate_certs: "{{ lookup('ansible.builtin.env', 'GRAFANA_VALIDATE_CERT') | default('true', true) | bool }}"
       grafana_api_key: "{{ lookup('ansible.builtin.env', 'GRAFANA_API_KEY') }}"
   vars:
     change_window_service: payments
@@ -49,7 +50,10 @@ Run the role on one host for each window.
 ## Try a deployment and rollback
 
 The [deployment example](examples/deployment.yml) simulates application health checks and writes real Grafana annotations.
-Set `GRAFANA_URL` to the base URL without `/api/annotations`.
+Set `GRAFANA_BASE_URL` to the base URL without `/api/annotations`.
+If you omit this variable, the example reads the base URL from `GRAFANA_URL` for compatibility.
+If you enable the callback, [set both URLs](../../extensions/annotations/README.md).
+The example verifies TLS certificates by default.
 Set `GRAFANA_API_KEY` to a Grafana service account token.
 Run the following commands from the collection root. Use a new release ID for each attempt.
 

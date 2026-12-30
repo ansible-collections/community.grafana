@@ -5,9 +5,11 @@
   gather_facts: false
   module_defaults:
     group/community.grafana.grafana:
-      url: "{{ lookup('ansible.builtin.env', 'GRAFANA_URL') }}"
+      url: "{{ instance_url }}"
+      validate_certs: "{{ lookup('ansible.builtin.env', 'GRAFANA_VALIDATE_CERT') | default('true', true) | bool }}"
       grafana_api_key: "{{ lookup('ansible.builtin.env', 'GRAFANA_API_KEY') }}"
   vars:
+    instance_url: "{{ lookup('ansible.builtin.env', 'GRAFANA_BASE_URL') or lookup('ansible.builtin.env', 'GRAFANA_URL') }}"
     scenario: success
     change_window_service: payments
     change_window_environment: staging
@@ -19,7 +21,7 @@
       ansible.builtin.assert:
         that:
           - scenario in ['success', 'failure', 'rollback_failed']
-          - lookup('ansible.builtin.env', 'GRAFANA_URL') | length > 0
+          - instance_url | length > 0
           - lookup('ansible.builtin.env', 'GRAFANA_API_KEY') | length > 0
         quiet: true
 
