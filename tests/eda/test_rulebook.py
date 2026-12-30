@@ -12,9 +12,8 @@ RULEBOOK = (
     Path(__file__).parents[2]
     / "extensions/eda/rulebooks/grafana_bounded_remediation.yml"
 )
-
-
 HANDOFF = RULEBOOK.with_name("grafana_incident_handoff.yml")
+RESOLUTION = RULEBOOK.with_name("grafana_resolved_correlation.yml")
 
 
 def load_rulebook(path):
@@ -22,8 +21,7 @@ def load_rulebook(path):
     Validate.rulebook(document)
     (ruleset,) = document
     (source,) = ruleset["sources"]
-    (rule,) = ruleset["rules"]
-    return ruleset, source, rule
+    return (ruleset, source, *ruleset["rules"])
 
 
 def run_alerts(tmp_path, ruleset, source, rule, variables, alerts, repeat):
@@ -39,6 +37,10 @@ def run_alerts(tmp_path, ruleset, source, rule, variables, alerts, repeat):
     assert rule["throttle"]["once_within"] == "10 minutes"
     rule["throttle"]["once_within"] = "1 second"
     rule["action"] = {"debug": {"msg": ["JOB", *variables.values()]}}
+    return run_ruleset(tmp_path, ruleset)
+
+
+def run_ruleset(tmp_path, ruleset):
     path = tmp_path / "test.yml"
     path.write_text(yaml.safe_dump([ruleset], sort_keys=False))
     result = subprocess.run(
@@ -222,14 +224,14 @@ def test_handoff_identifiers():
         "grafana_incident_id": "0012",
         "grafana_change_id": "0034",
     }
-    result = run_handoff_playbook(variables)
+    result = run_sample_playbook(HANDOFF, variables)
     assert result.returncode == 0, result.stderr
     assert all(value in result.stdout for value in variables.values())
     assert "changed=0" in result.stdout
 
 
-def run_handoff_playbook(variables):
-    playbook = HANDOFF.parents[1] / "playbooks" / HANDOFF.name
+def run_sample_playbook(rulebook, variables):
+    playbook = rulebook.parents[1] / "playbooks" / rulebook.name
     return subprocess.run(
         [
             "ansible-playbook",
@@ -265,7 +267,158 @@ def test_invalid_handoff_identifiers(field, value):
         del variables[field]
     else:
         variables[field] = value
-    result = run_handoff_playbook(variables)
+    result = run_sample_playbook(HANDOFF, variables)
     assert result.returncode != 0
     assert "Validate the alert fingerprint" in result.stdout
     assert "Report the identifiers" not in result.stdout
+
+
+def test_resolved_correlation(tmp_path):
+    ruleset, source, pair, report = load_rulebook(RESOLUTION)
+    assert ruleset["default_events_ttl"] == "24 hours"
+    assert list(pair["action"]) == ["post_event"]
+    assert list(report["action"]) == ["run_job_template"]
+    job = report["action"]["run_job_template"]
+    assert job["name"] == "grafana_resolved_correlation"
+    assert job["organization"] == "Default"
+    assert job["include_events"] is False
+    assert job["job_args"]["limit"] == "localhost"
+    variables = job["job_args"]["extra_vars"]
+    assert set(variables) == {
+        "grafana_alert_fingerprint",
+        "grafana_incident_id",
+        "grafana_change_id",
+        "grafana_alert_starts_at",
+        "grafana_alert_ends_at",
+    }
+    assert report["throttle"]["once_within"] == "10 minutes"
+    report["action"] = {"debug": {"msg": ["REPORT", *variables.values()]}}
+    opened = {
+        "status": "firing",
+        "labels": {"alertname": "HighMemoryUsage", "service": "example-api"},
+        "annotations": {"incident_id": "INC1"},
+        "fingerprint": "c6eadffa33fcdf37",
+        "startsAt": "2026-01-01T01:00:00Z",
+    }
+    closed = dict(opened, status="resolved", endsAt="2026-01-01T02:00:00Z")
+    disk = dict(
+        opened,
+        labels=dict(
+            opened["labels"], alertname="HighDiskUsage", approval_required="true"
+        ),
+        annotations={"incident_id": "0012", "change_id": "0034"},
+        fingerprint="1234567890123456",
+    )
+    resolved = dict(disk, status="resolved", endsAt=closed["endsAt"])
+    later = "2026-01-01T01:30:00Z"
+    firing = [opened, disk, opened, dict(opened, startsAt=later)]
+    resolutions = [closed, resolved, closed, dict(closed, startsAt=later)]
+    # Give each rejected pair its own fingerprint so the throttle cannot hide a match.
+    rejected = [
+        (opened, dict(closed, annotations={"incident_id": "INC2"})),
+        (opened, dict(closed, startsAt=later)),
+        (opened, dict(closed, labels=dict(opened["labels"], service="other"))),
+        (opened, resolved),
+        (disk, dict(resolved, annotations=dict(disk["annotations"], change_id="CHG2"))),
+        (disk, dict(resolved, labels=dict(disk["labels"], approval_required="false"))),
+        (dict(opened, annotations={}), dict(closed, annotations={})),
+        (
+            dict(disk, annotations={"incident_id": "0012"}),
+            dict(resolved, annotations={"incident_id": "0012"}),
+        ),
+        (disk, dict(resolved, annotations={"incident_id": "0012"})),
+        (opened, {k: v for k, v in closed.items() if k != "endsAt"}),
+        (dict(opened, startsAt="invalid"), dict(closed, startsAt="invalid")),
+        (
+            dict(opened, annotations={"incident_id": "bad,id"}),
+            dict(closed, annotations={"incident_id": "bad,id"}),
+        ),
+        (opened, dict(closed, endsAt="0001-01-01T00:00:00Z")),
+        (opened, dict(closed, endsAt="invalid")),
+    ]
+    for index, (first, last) in enumerate(rejected):
+        firing.append(dict(first, fingerprint=f"{index:016x}"))
+        resolutions.append(dict(last, fingerprint=f"{index:016x}"))
+    firing.extend(
+        [dict(opened, fingerprint="invalid"), dict(opened, fingerprint="a" * 16)]
+    )
+    resolutions.extend(
+        [
+            dict(closed, fingerprint="invalid"),
+            dict(closed, fingerprint="b" * 16),
+            dict(
+                closed,
+                fingerprint="c" * 16,
+                grafana_resolution=True,
+                incident_id="FORGED",
+                change_id="",
+                started=later,
+                ended=closed["endsAt"],
+            ),
+        ]
+    )
+    del source["ansible.eda.webhook"]
+    source["eda.builtin.generic"] = {
+        "payload": [{"payload": {"alerts": batch}} for batch in (firing, resolutions)],
+        "event_delay": 1,
+    }
+    output = run_ruleset(tmp_path, ruleset)
+    assert output.count("REPORT") == 3, output
+    assert output.count("INC1") == 2, output
+    assert output.count(later) == 1, output
+    assert output.count("1234567890123456") == 1, output
+    assert output.count("0012") == output.count("0034") == 1, output
+    assert output.count(closed["endsAt"]) == 3, output
+
+
+RESOLUTION_VARS = {
+    "grafana_alert_fingerprint": "1234567890123456",
+    "grafana_incident_id": "0012",
+    "grafana_change_id": "0034",
+    "grafana_alert_starts_at": "2026-01-01T01:00:00.123+02:00",
+    "grafana_alert_ends_at": "2026-01-01T02:00:00+02:00",
+}
+
+
+@pytest.mark.parametrize("change_id", ["0034", ""])
+def test_resolution_playbook(change_id):
+    from ansible_rulebook.util import substitute_variables
+
+    _ruleset, _source, pair, report = load_rulebook(RESOLUTION)
+    opened = {
+        "labels": {"alertname": "HighDiskUsage" if change_id else "HighMemoryUsage"},
+        "fingerprint": RESOLUTION_VARS["grafana_alert_fingerprint"],
+        "annotations": {"incident_id": "0012", "change_id": change_id},
+        "startsAt": RESOLUTION_VARS["grafana_alert_starts_at"],
+    }
+    closed = {"endsAt": RESOLUTION_VARS["grafana_alert_ends_at"]}
+    event = substitute_variables(
+        pair["action"]["post_event"]["event"],
+        {"events": {"opened": opened, "closed": closed}},
+    )
+    job = report["action"]["run_job_template"]
+    variables = substitute_variables(job["job_args"]["extra_vars"], {"event": event})
+    assert variables == dict(RESOLUTION_VARS, grafana_change_id=change_id)
+    result = run_sample_playbook(RESOLUTION, variables)
+    assert result.returncode == 0, result.stdout
+    assert "firing to resolved" in result.stdout
+    assert all(value in result.stdout for value in variables.values())
+    assert "changed=0" in result.stdout
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("grafana_alert_fingerprint", "invalid"),
+        ("grafana_incident_id", 12),
+        ("grafana_incident_id", ""),
+        ("grafana_change_id", "bad,id"),
+        ("grafana_alert_starts_at", "invalid"),
+        ("grafana_alert_ends_at", "0001-01-01T00:00:00Z"),
+    ],
+)
+def test_invalid_resolution(field, value):
+    result = run_sample_playbook(RESOLUTION, {**RESOLUTION_VARS, field: value})
+    assert result.returncode != 0
+    assert "Validate the identifiers" in result.stdout
+    assert "Report the alert resolution" not in result.stdout

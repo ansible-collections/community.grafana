@@ -8,6 +8,7 @@ The sample playbooks report identifiers on `localhost`. They make no changes to 
 | --- | --- | --- |
 | [Start a job directly](#start-a-job-directly) | [Bounded remediation](rulebooks/grafana_bounded_remediation.yml) | [Report the alert identifiers](playbooks/grafana_bounded_remediation.yml) |
 | [Request approval](#request-approval) | [Incident handoff](rulebooks/grafana_incident_handoff.yml) | [Report the identifiers after approval](playbooks/grafana_incident_handoff.yml) |
+| [Record a resolution](#record-a-resolution) | [Resolved correlation](rulebooks/grafana_resolved_correlation.yml) | [Report the resolution](playbooks/grafana_resolved_correlation.yml) |
 
 ## Start a job directly
 
@@ -53,6 +54,31 @@ A different value for any identifier permits a new request. A restart can clear 
 
 Keep the alert names distinct. The direct rule checks for `HighMemoryUsage` and ignores the approval label.
 
+## Record a resolution
+
+The `grafana_resolved_correlation` rulebook matches a `firing` alert with a `resolved` alert in the same activation.
+The reporting job records the transition in AAP job output. It never starts remediation or requests approval.
+
+Send both notifications to the same event stream. Keep resolved notifications enabled in the Grafana webhook contact point.
+Use the [default Grafana webhook fields](https://grafana.com/docs/grafana/latest/alerting/configure-notifications/manage-contact-points/integrations/webhook-notifier/).
+
+| Field in both alerts | Required value |
+| --- | --- |
+| `labels.service` | `example-api` |
+| `labels.alertname` | The same name in both alerts, either `HighMemoryUsage` or `HighDiskUsage`. |
+| `fingerprint` and `annotations.incident_id` | Both identifiers must match. Use the formats from the direct job example. |
+| `startsAt` | The same start time string in both alerts. This distinguishes separate occurrences with the same fingerprint. |
+| For `HighDiskUsage` only | Both alerts must have `labels.approval_required` set to `"true"` and the same valid `annotations.change_id`. |
+
+The resolved alert must include the resolution time in `endsAt`.
+The rulebook passes `grafana_alert_fingerprint`, `grafana_incident_id`, `grafana_change_id`, `grafana_alert_starts_at`, and `grafana_alert_ends_at` to the job.
+For `HighMemoryUsage`, the change ID is an empty string.
+
+The activation keeps unmatched events for up to 24 hours. Either alert can arrive first.
+A second rule suppresses duplicate reports for 10 minutes per fingerprint, incident ID, change ID, and start time.
+A restart can clear pending events and timers.
+Use the identifiers to find the related job or workflow. The rulebook does not query AAP for a run ID.
+
 ## Set up AAP
 
 These steps use AAP 2.7. Use the same Git repository and revision for both projects.
@@ -75,6 +101,13 @@ For **bounded remediation**, use these settings.
 | Limit | `localhost` |
 | Extra variables | Enable **Prompt on launch** so EDA can pass the identifiers. |
 | Concurrent jobs | Disabled |
+
+For **resolved correlation**, use the bounded remediation settings with these changes.
+
+| Setting | Value |
+| --- | --- |
+| Name | `grafana_resolved_correlation` |
+| Playbook | `extensions/eda/playbooks/grafana_resolved_correlation.yml` |
 
 For **incident handoff**, use the same project and inventory.
 Create a job template named `grafana_report_incident` with the playbook `extensions/eda/playbooks/grafana_incident_handoff.yml`.
@@ -135,8 +168,8 @@ Send alerts to the authenticated event stream URL. You do not need to expose por
 | In AAP | What to check |
 | --- | --- |
 | **Automation Decisions → Event Streams** | **Events received** increases when AAP accepts the request. |
-| **Automation Decisions → Rule Audit** | The rule matches the firing alert. A contact point test can reach AAP without matching the rule. |
-| **Automation Execution → Jobs** | The direct job reports the fingerprint and incident ID with `changed=0`. The incident workflow waits for approval. |
+| **Automation Decisions → Rule Audit** | The selected rule matches the alert or alert pair. A contact point test can reach AAP without matching the rule. |
+| **Automation Execution → Jobs** | The direct job reports the fingerprint and incident ID with `changed=0`. The incident workflow waits for approval. The resolution job reports the transition with `changed=0`. |
 
 If the activation fails, open **History** and select the failed instance.
 For a controller `401 Unauthorized` error, check the platform token.
@@ -200,6 +233,47 @@ Use a different change ID for each new approval test.
 | Deny the request or let five minutes pass without approval. | The workflow stops without starting the sample job. |
 | Remove the change ID or the approval label. | No workflow starts. |
 
+### Test resolution correlation
+
+Use the resolution activation for this test.
+Save this notification as `alerts.json`. Send it with the curl command above.
+
+```json
+{
+  "alerts": [
+    {
+      "status": "firing",
+      "labels": {"alertname": "HighMemoryUsage", "service": "example-api"},
+      "fingerprint": "c6eadffa33fcdf37",
+      "annotations": {"incident_id": "INC0012345"},
+      "startsAt": "2026-01-01T01:00:00Z"
+    }
+  ]
+}
+```
+
+Verify that no job starts. Replace the contents of `alerts.json` with the resolution below.
+Send the file again.
+
+```json
+{
+  "alerts": [
+    {
+      "status": "resolved",
+      "labels": {"alertname": "HighMemoryUsage", "service": "example-api"},
+      "fingerprint": "c6eadffa33fcdf37",
+      "annotations": {"incident_id": "INC0012345"},
+      "startsAt": "2026-01-01T01:00:00Z",
+      "endsAt": "2026-01-01T02:00:00Z"
+    }
+  ]
+}
+```
+
+In **Automation Execution → Jobs**, verify that one reporting job shows `firing to resolved` for `INC0012345`.
+Verify that the output includes both timestamps. Check that no remediation job or approval workflow starts.
+Repeat both requests within 10 minutes. Verify that the job count stays the same.
+
 ## Adapt the example
 
 Keep the workflow, job template, playbook, inventory and host limit in trusted configuration.
@@ -217,4 +291,4 @@ python -m pytest -q tests/eda
 ```
 
 The tests use a local event source and a debug action.
-They run both sample playbooks locally without Grafana or AAP. Use AAP to test the approval decision.
+They run all three sample playbooks locally without Grafana or AAP. Use AAP to test the approval decision.
