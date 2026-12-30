@@ -21,7 +21,7 @@ notes:
   - >-
     To move to M(community.grafana.grafana_dashboard_info), run it as a task, for example with
     C(delegate_to: localhost), and register its result. RV(community.grafana.grafana_dashboard_info#module:dashboards)
-    is a dictionary keyed by uid, so use C(result.dashboards.values() | list) to get a list like this lookup returns.
+    is a dictionary keyed by uid, so use result.dashboards.values() | list to get a list like this lookup returns.
   - >-
     The options map as follows. O(grafana_url), O(grafana_user), O(grafana_password), O(grafana_api_key) and
     O(validate_certs) keep their names. O(grafana_org_id) becomes
@@ -31,7 +31,7 @@ notes:
     O(search) matches part of the title, ignoring case.
     O(community.grafana.grafana_dashboard_info#module:title) only matches the whole title, so to keep the
     behavior of O(search), filter the result instead, for example with
-    C(result.dashboards.values() | selectattr('title', 'search', '(?i)foo') | list).
+    result.dashboards.values() | selectattr('title', 'search', '(?i)foo') | list.
   - >-
     O(ca_path) has no equivalent option. Add the CA certificate to the system trust store, or point the
     E(SSL_CERT_FILE) environment variable of the task at the CA bundle.

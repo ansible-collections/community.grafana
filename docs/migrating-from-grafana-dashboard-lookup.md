@@ -100,11 +100,18 @@ them with the `env` lookup instead:
 ```yaml
 - name: Get the dashboards
   community.grafana.grafana_dashboard_info:
-    grafana_url: "{{ lookup('ansible.builtin.env', 'GRAFANA_URL') }}"
+    grafana_url: "{{ lookup('ansible.builtin.env', 'GRAFANA_URL', default='http://127.0.0.1:3000') }}"
     grafana_api_key: "{{ lookup('ansible.builtin.env', 'GRAFANA_API_KEY') }}"
   delegate_to: localhost
   register: result
 ```
+
+The `env` lookup returns an empty string for a variable that is not set. For
+`grafana_api_key` that is harmless: the module falls back to `grafana_user`
+and `grafana_password`, like the lookup did. An empty `grafana_url` is not: it
+passes the module's validation and only fails when Grafana is contacted, with
+a confusing error. The `default` keyword of the `env` lookup keeps the
+`http://127.0.0.1:3000` fallback the lookup had.
 
 ## The result
 
