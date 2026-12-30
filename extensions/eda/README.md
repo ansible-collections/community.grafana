@@ -1,20 +1,17 @@
-# Start an approved job from a Grafana alert
+# Process Grafana alerts with Event-Driven Ansible
 
-This example connects self-managed Grafana OSS or Enterprise to Red Hat Ansible Automation Platform (AAP).
-The [Event-Driven Ansible (EDA) rulebook](rulebooks/grafana_bounded_remediation.yml) checks each alert in a notification.
-For each match, it requests a job from a fixed template.
-The [sample playbook](playbooks/grafana_bounded_remediation.yml) checks and reports the alert identifiers on `localhost`.
-It makes no changes to managed hosts.
+These examples connect self-managed Grafana OSS or Enterprise to Red Hat Ansible Automation Platform (AAP).
+Each Event-Driven Ansible (EDA) rulebook checks each alert in a notification.
+The sample playbooks report identifiers on `localhost`. They make no changes to managed hosts.
 
-```text
-Grafana alert rule → Webhook contact point → AAP event stream
-                                                    ↓
-                                          Rulebook activation
-                                                    ↓
-                                    Job template → Playbook
-```
+| Example | Rulebook | Sample playbook |
+| --- | --- | --- |
+| [Start a job directly](#start-a-job-directly) | [Bounded remediation](rulebooks/grafana_bounded_remediation.yml) | [Report the alert identifiers](playbooks/grafana_bounded_remediation.yml) |
+| [Request approval](#request-approval) | [Incident handoff](rulebooks/grafana_incident_handoff.yml) | [Report the identifiers after approval](playbooks/grafana_incident_handoff.yml) |
 
-## Which alerts start a job?
+## Start a job directly
+
+The `grafana_bounded_remediation` rulebook starts a job for each matching alert outside the cooldown period.
 
 | Field in each alert | Required value |
 | --- | --- |
@@ -34,6 +31,28 @@ During this time, the activation ignores duplicates, even if the job fails or th
 A different fingerprint can trigger a job immediately.
 Each activation has its own timers. A restart can clear them.
 
+## Request approval
+
+The `grafana_incident_handoff` rulebook starts a workflow for each matching alert outside the cooldown period.
+An approver checks the identifiers in the workflow before the sample job can start.
+
+| Field in each alert | Required value |
+| --- | --- |
+| `status` | `firing` |
+| `labels.alertname` | `HighDiskUsage` |
+| `labels.service` | `example-api` |
+| `labels.approval_required` | The string `"true"` |
+| `fingerprint` | 16 lowercase hexadecimal characters |
+| `annotations.incident_id` and `annotations.change_id` | Both IDs must use the incident ID format above. |
+
+Add the incident and change IDs as annotations on the Grafana alert rule.
+The rulebook passes only `grafana_alert_fingerprint`, `grafana_incident_id`, and `grafana_change_id` as workflow variables.
+The activation ignores duplicate combinations of these three values for 10 minutes.
+The rulebook can request approval for another incident while the first request waits for approval.
+A different value for any identifier permits a new request. A restart can clear the timers.
+
+Keep the alert names distinct. The direct rule checks for `HighMemoryUsage` and ignores the approval label.
+
 ## Set up AAP
 
 These steps use AAP 2.7. Use the same Git repository and revision for both projects.
@@ -44,7 +63,9 @@ The revision must contain the `extensions/eda` directory.
 1. In **Projects**, create a Git project in the `Default` organization.
 2. Wait for the project sync to succeed.
 3. In **Infrastructure → Inventories**, create an inventory with only the host `localhost`.
-4. In **Templates**, create a job template with the following settings.
+4. In **Templates**, create the job template for your example.
+
+For **bounded remediation**, use these settings.
 
 | Setting | Value |
 | --- | --- |
@@ -55,6 +76,22 @@ The revision must contain the `extensions/eda` directory.
 | Extra variables | Enable **Prompt on launch** so EDA can pass the identifiers. |
 | Concurrent jobs | Disabled |
 
+For **incident handoff**, use the same project and inventory.
+Create a job template named `grafana_report_incident` with the playbook `extensions/eda/playbooks/grafana_incident_handoff.yml`.
+Set the limit to `localhost`.
+
+1. In **Templates**, [create a workflow job template](https://docs.redhat.com/en/documentation/red_hat_ansible_automation_platform/2.7/develop-proc_controller_create_workflow_template) named `grafana_incident_handoff` in `Default`.
+2. Enable **Prompt on launch** for extra variables on the workflow.
+3. Set the workflow limit to `localhost`.
+4. In the workflow visualizer, add an [Approval node](https://docs.redhat.com/en/documentation/red_hat_ansible_automation_platform/2.7/develop-ref_controller_approval_nodes) as the first step.
+5. Set the approval timeout to five minutes.
+6. Connect `grafana_report_incident` only to the **Run on success** path from the Approval node.
+7. Leave the failure and always paths empty.
+8. Give the reviewers permission to read the workflow and approve requests.
+
+Users who can execute the workflow can also approve requests in AAP 2.7.
+Protect the launch credential. The rulebook never approves a request.
+
 ### 2. Configure the two credentials in Automation Decisions
 
 In **Infrastructure → Credentials**, create a separate credential for each connection.
@@ -63,10 +100,10 @@ Keep passwords and tokens out of Git and alert data.
 | Connection | Credential type | Configuration |
 | --- | --- | --- |
 | Grafana sends alerts to AAP | Basic Event Stream | Set a dedicated username and password for the Grafana webhook. |
-| EDA launches the job | Red Hat Ansible Automation Platform | Set the controller URL to `https://<gateway>/api/controller/`. Enter an OAuth token. Leave the username and password empty. |
+| EDA launches the job or workflow | Red Hat Ansible Automation Platform | Set the controller URL to `https://<gateway>/api/controller/`. Enter an OAuth token. Leave the username and password empty. |
 
 AAP 2.7 [requires token authentication for the controller API](https://docs.redhat.com/en/documentation/red_hat_ansible_automation_platform/2.7/secure-con_api_basic_auth_removal_27).
-Use an account with permission to launch only the approved template.
+Use an account with permission to launch only the selected job or workflow template.
 [Create a token](https://docs.redhat.com/en/documentation/red_hat_ansible_automation_platform/2.7/secure-proc_controller_create_application) with **Write** scope for that account.
 
 ### 3. Connect the rulebook to the event stream
@@ -75,7 +112,7 @@ Use an account with permission to launch only the approved template.
 2. Copy the HTTPS URL for Grafana.
 3. In **Projects**, create an Automation Decisions project from the same Git revision.
 4. After the sync, select **Rulebook Activations → Create rulebook activation**.
-5. Select the Automation Decisions project and `grafana_bounded_remediation.yml`.
+5. Select the Automation Decisions project and the rulebook for your example.
 6. Use the gear icon beside **Event streams** to [map the `Grafana` source to your event stream](https://docs.redhat.com/en/documentation/red_hat_ansible_automation_platform/2.7/administer-assembly_simplified_event_routing).
 7. Select the platform credential and the default decision environment.
 8. Create the activation and check that its status is **Running**.
@@ -89,7 +126,7 @@ Send alerts to the authenticated event stream URL. You do not need to expose por
 2. Create a [webhook contact point](https://grafana.com/docs/grafana/latest/alerting/configure-notifications/manage-contact-points/integrations/webhook-notifier/) with the event stream URL.
 3. Select `POST` and keep the default JSON payload.
 4. Enter the event stream username and password under **Basic Authentication**.
-5. Create a test alert rule named `HighMemoryUsage` with the label `service=example-api`.
+5. Create a test alert rule with the name, labels, and annotations for your example.
 6. Route the alert to the contact point through a notification policy.
 7. Trigger the alert in a test environment.
 
@@ -98,8 +135,8 @@ Send alerts to the authenticated event stream URL. You do not need to expose por
 | In AAP | What to check |
 | --- | --- |
 | **Automation Decisions → Event Streams** | **Events received** increases when AAP accepts the request. |
-| **Automation Decisions → Rule Audit** | The rule matches the approved firing alert. A contact point test can reach AAP without matching the rule. |
-| **Automation Execution → Jobs** | The job reports the fingerprint and incident ID with `changed=0`. |
+| **Automation Decisions → Rule Audit** | The rule matches the firing alert. A contact point test can reach AAP without matching the rule. |
+| **Automation Execution → Jobs** | The direct job reports the fingerprint and incident ID with `changed=0`. The incident workflow waits for approval. |
 
 If the activation fails, open **History** and select the failed instance.
 For a controller `401 Unauthorized` error, check the platform token.
@@ -107,7 +144,7 @@ For a rejected webhook, check the event stream credentials.
 
 ### Test the event stream without Grafana
 
-Save this notification as `alerts.json`.
+For bounded remediation, save this notification as `alerts.json`.
 
 ```json
 {
@@ -135,9 +172,37 @@ curl --fail-with-body --user "$STREAM_USER" --json @alerts.json "$STREAM_URL"
 | Change `status` to `resolved`. | No job starts. |
 | Omit `--user "$STREAM_USER"` or supply an incorrect password. | AAP rejects the request before it reaches the rulebook. |
 
+### Test incident approval
+
+For incident handoff, save this notification as `alerts.json` and run the same curl command.
+
+```json
+{
+  "alerts": [
+    {
+      "status": "firing",
+      "labels": {"alertname": "HighDiskUsage", "service": "example-api", "approval_required": "true"},
+      "fingerprint": "b16e2fa54c972801",
+      "annotations": {"incident_id": "INC0012345", "change_id": "CHG0012345"}
+    }
+  ]
+}
+```
+
+In **Automation Execution → Jobs**, open the workflow job.
+Compare its extra variables with the three identifiers in the notification before approval.
+Use a different change ID for each new approval test.
+
+| Test | Expected result |
+| --- | --- |
+| Send the same notification twice within 10 minutes. | One workflow waits for approval. No sample job starts. |
+| Approve the request. | The sample job reports all three identifiers with `changed=0`. |
+| Deny the request or let five minutes pass without approval. | The workflow stops without starting the sample job. |
+| Remove the change ID or the approval label. | No workflow starts. |
+
 ## Adapt the example
 
-Keep the job template, playbook, inventory and host limit in trusted configuration.
+Keep the workflow, job template, playbook, inventory and host limit in trusted configuration.
 Never use alert labels to select them.
 Keep `include_events: false` to exclude the full event from job variables.
 
@@ -152,4 +217,4 @@ python -m pytest -q tests/eda
 ```
 
 The tests use a local event source and a debug action.
-They run the sample playbook locally without Grafana or AAP.
+They run both sample playbooks locally without Grafana or AAP. Use AAP to test the approval decision.

@@ -142,8 +142,9 @@ In your playbooks, you can set [module defaults](https://github.com/ansible/ansi
 
 ### Event-Driven Ansible
 
-Use the [Grafana reference rulebook](extensions/eda/README.md) to launch a job in Ansible Automation Platform when an approved alert fires.
-The sample playbook reports the alert fingerprint and optional incident ID on `localhost`.
+Use the [Grafana reference rulebooks](extensions/eda/README.md) with Ansible Automation Platform.
+One example starts a job directly. The other requests approval before the job starts.
+Both sample playbooks report identifiers on `localhost`.
 
 ## Testing and Development
 
