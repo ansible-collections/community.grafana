@@ -35,7 +35,7 @@ Click on the name of a plugin or module to view that content's documentation:
 * **Callback Plugins**:
   * [grafana_annotations](https://docs.ansible.com/ansible/latest/collections/community/grafana/grafana_annotations_callback.html)
 * **Lookup Plugins**:
-  * [grafana_dashboard](https://docs.ansible.com/ansible/latest/collections/community/grafana/grafana_dashboard_lookup.html)
+  * [grafana_dashboard](https://docs.ansible.com/ansible/latest/collections/community/grafana/grafana_dashboard_lookup.html) (deprecated, will be removed in 4.0.0; use the grafana_dashboard_info module instead)
 * **Modules**:
   * [grafana_dashboard](https://docs.ansible.com/ansible/latest/collections/community/grafana/grafana_dashboard_module.html)
   * [grafana_datasource](https://docs.ansible.com/ansible/latest/collections/community/grafana/grafana_datasource_module.html)
