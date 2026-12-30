@@ -30,6 +30,17 @@ def test_search_result_output():
     assert output["model"] is None
 
 
+def test_desired_drops_managed_fields():
+    exported = {"uid": "abc", "title": "Nodes", "id": 123, "version": 7}
+
+    desired = DesiredDashboard(exported)
+
+    assert desired.model == {"uid": "abc", "title": "Nodes"}
+    assert desired.to_output()["model"] == {"uid": "abc", "title": "Nodes"}
+    # The dashboard JSON given is not changed.
+    assert exported["id"] == 123
+
+
 def test_update_without_changes_matches():
     existing = existing_dashboard()
 
@@ -146,6 +157,30 @@ def test_matches(model, folder_uid, same):
 
     assert other.matches(existing) is same
     assert existing.matches(other) is same
+
+
+def test_comparable_state():
+    dashboard = existing_dashboard()
+
+    assert dashboard.comparable_state() == ("infra", {"uid": "abc", "title": "Nodes"})
+
+
+def test_diff_is_the_output():
+    dashboard = existing_dashboard()
+
+    assert dashboard._to_diff() == dashboard.to_output()
+
+
+def test_diff_model_of_an_update():
+    existing = existing_dashboard()
+    updated = DesiredDashboard({"title": "New"}).update(existing)
+
+    diff = Dashboard.diff_model(existing, updated)
+
+    assert diff["before"]["title"] == "Nodes"
+    assert diff["before"]["version"] == 3
+    assert diff["after"]["title"] == "New"
+    assert diff["after"]["version"] == 4
 
 
 def test_update_replaces_the_whole_model():

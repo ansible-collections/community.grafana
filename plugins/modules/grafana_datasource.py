@@ -1355,7 +1355,7 @@ def do_present_state(dm: DatasourceModule, result: dict, module: AnsibleModule):
         result["changed"] = True
         result["msg"] = f"Datasource {dm.desired.name} created"
         datasource = dm.desired if module.check_mode else dm.create()
-        result["diff"] = {"before": None, "after": datasource.to_diff()}
+        result["diff"] = Datasource.diff_model(None, datasource)
         result["datasource"] = datasource.to_output()
         return
 
@@ -1368,7 +1368,7 @@ def do_present_state(dm: DatasourceModule, result: dict, module: AnsibleModule):
 
     result["changed"] = True
     result["msg"] = f"Datasource {existing.name} updated"
-    result["diff"] = {"before": existing.to_diff(), "after": updated.to_diff()}
+    result["diff"] = Datasource.diff_model(existing, updated)
     datasource = updated if module.check_mode else dm.update(updated)
     result["datasource"] = datasource.to_output()
 
@@ -1398,7 +1398,7 @@ def do_absent_state(dm: DatasourceModule, result: dict, module: AnsibleModule):
 
     result["changed"] = True
     result["msg"] = f"Datasource {existing.name} deleted."
-    result["diff"] = {"before": existing.to_diff(), "after": None}
+    result["diff"] = Datasource.diff_model(existing, None)
     if not module.check_mode:
         dm.api.delete(existing.uid)
 

@@ -82,7 +82,7 @@ class TestMatches:
         after = existing_datasource(jsonData={"apiToken": "b"})
 
         assert not after.matches(before)
-        assert after.to_diff() == before.to_diff()
+        assert after._to_diff() == before._to_diff()
 
     def test_missing_and_empty_json_data_are_the_same(self):
         assert existing_datasource(jsonData=None).matches(
@@ -92,7 +92,7 @@ class TestMatches:
 
 class TestFormats:
     def test_diff(self):
-        diff = existing_datasource(password="plain").to_diff()
+        diff = existing_datasource(password="plain")._to_diff()
 
         assert diff == {
             "uid": "abc",
@@ -105,7 +105,7 @@ class TestFormats:
         }
 
     def test_diff_has_only_names_of_secrets_to_send(self):
-        diff = Datasource({"name": "x", "secureJsonData": {"pw": "hunter2"}}).to_diff()
+        diff = Datasource({"name": "x", "secureJsonData": {"pw": "hunter2"}})._to_diff()
 
         assert diff == {"name": "x", "secureJsonFields": ["pw"]}
 
@@ -133,6 +133,65 @@ class TestFormats:
         assert output["password"] == SENSITIVE_VALUE
         # The datasource itself keeps the real values.
         assert ds.to_dict()["password"] == "plain"
+
+
+class TestDiffModel:
+    def test_update(self):
+        before = existing_datasource()
+        after = existing_datasource(
+            url="https://new.example.com", secureJsonData={"new": "x"}
+        )
+
+        diff = Datasource.diff_model(before, after)
+
+        assert diff["before"]["url"] == "https://prometheus.example.com"
+        assert diff["before"]["secureJsonFields"] == ["pw"]
+        assert diff["after"]["url"] == "https://new.example.com"
+        assert diff["after"]["secureJsonFields"] == ["new", "pw"]
+        assert "id" not in diff["before"]
+        assert "id" not in diff["after"]
+
+    def test_create(self):
+        created = Datasource(
+            {
+                "name": "prom",
+                "type": "prometheus",
+                "secureJsonData": {"basicAuthPassword": "x", "httpHeaderValue1": "y"},
+            }
+        )
+
+        diff = Datasource.diff_model(None, created)
+
+        assert diff["before"] is None
+        # The secrets to send are named, not shown.
+        assert diff["after"] == {
+            "name": "prom",
+            "type": "prometheus",
+            "secureJsonFields": ["basicAuthPassword", "httpHeaderValue1"],
+        }
+
+    def test_delete(self):
+        existing = existing_datasource()
+
+        diff = Datasource.diff_model(existing, None)
+
+        assert diff["before"]["uid"] == "abc"
+        assert "id" not in diff["before"]
+        assert diff["after"] is None
+
+    def test_no_secret_values_in_the_diff(self):
+        ds = existing_datasource(
+            url="https://user:hunter2@example.com",
+            jsonData={"httpMethod": "GET", "apiToken": "s3cr3t"},
+            secureJsonData={"pw": "hunter2"},
+        )
+
+        diff = Datasource.diff_model(ds, ds)
+
+        assert "hunter2" not in str(diff)
+        assert "s3cr3t" not in str(diff)
+        assert diff["before"]["jsonData"]["apiToken"] == SENSITIVE_VALUE
+        assert diff["after"]["url"].endswith("@example.com")
 
 
 class TestDesiredUpdate:

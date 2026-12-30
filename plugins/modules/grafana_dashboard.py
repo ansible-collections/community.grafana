@@ -339,7 +339,6 @@ from ansible_collections.community.grafana.plugins.module_utils.api_clients._das
     FolderAPI,
 )
 from ansible_collections.community.grafana.plugins.module_utils.models._dashboard import (
-    MANAGED_FIELDS,
     Dashboard,
     DesiredDashboard,
 )
@@ -574,8 +573,7 @@ class DashboardModule(GrafanaRestModule):
         not a string, or has no title.
 
         Returns:
-            The dashboard JSON with the uid, title and inputs options applied,
-            and without the fields Grafana manages.
+            The dashboard JSON with the uid, title and inputs options applied.
         """
         p = self.params
         model = self._extract_dashboard_model(self._load_dashboard_source())
@@ -586,9 +584,6 @@ class DashboardModule(GrafanaRestModule):
             model["title"] = p["title"]
         if p.get("inputs") is not None:
             model = self.apply_inputs(model, p["inputs"])
-
-        for field in MANAGED_FIELDS:
-            model.pop(field, None)
 
         # Not converted to text: Grafana ignores a uid that is not a string and
         # gives the dashboard a new one, and YAML reads an unquoted 000123 as an
@@ -879,10 +874,7 @@ def do_present_state(dm: DashboardModule, result: dict, module: AnsibleModule):
         result["changed"] = True
         action = "updated" if existing else "created"
         result["msg"] = f"Dashboard {updated.title} {action}"
-        result["diff"] = {
-            "before": existing.to_output() if existing else None,
-            "after": updated.to_output(),
-        }
+        result["diff"] = Dashboard.diff_model(existing, updated)
         if module.check_mode:
             dashboard = updated
         else:
@@ -917,7 +909,7 @@ def do_absent_state(dm: DashboardModule, result: dict, module: AnsibleModule):
     result["changed"] = True
     result["msg"] = f"Dashboard {existing.label} deleted"
     result["uid"] = existing.uid
-    result["diff"] = {"before": existing.to_output(), "after": None}
+    result["diff"] = Dashboard.diff_model(existing, None)
     if not module.check_mode:
         dm.api.delete(existing.uid)
 
