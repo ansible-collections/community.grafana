@@ -248,3 +248,24 @@ class TestGrafanaFolderModule(ModuleTestCase):
 
         assert result["msg"] == "Grafana folders API answered with HTTP 412"
         assert result["body"] == {"message": "version mismatch"}
+
+    def test_fails_with_error_body_on_server_error(self, patch_fetch_url):
+        api = fake_grafana()
+        api.route("GET", "/api/folders", {"message": "internal error"}, status=500)
+        patch_fetch_url(api)
+
+        result = run_module(grafana_folder.main, folder_args(), expect_success=False)
+
+        assert result["msg"] == "Grafana folders API answered with HTTP 500"
+        assert result["body"] == {"message": "internal error"}
+
+    def test_fails_with_connection_error_message(self, patch_fetch_url):
+        err = "Request failed: <urlopen error [Errno -2] Name or service not known>"
+        api = fake_grafana()
+        api.route("GET", "/api/folders", status=-1, info={"msg": err})
+        patch_fetch_url(api)
+
+        result = run_module(grafana_folder.main, folder_args(), expect_success=False)
+
+        assert result["msg"] == "Grafana folders API answered with HTTP -1"
+        assert result["body"] == err
