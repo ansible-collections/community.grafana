@@ -5,26 +5,12 @@ __metaclass__ = type
 
 from urllib.parse import urlencode
 
-from ansible.module_utils.api import retry_with_delays_and_condition
-
 from ._api import GrafanaApi
 from ._dashboard import DashboardAPI
 from ._client import GrafanaAPIError
 from ..models._annotation import correlation_tag
 
 MAX_RESULTS = 10000
-
-
-def _temporary_error(error):
-    """Return True for connection failures and temporary HTTP errors."""
-    return isinstance(error, GrafanaAPIError) and error.status in (
-        None,
-        429,
-        500,
-        502,
-        503,
-        504,
-    )
 
 
 class AnnotationAPI(GrafanaApi):
@@ -34,29 +20,6 @@ class AnnotationAPI(GrafanaApi):
     GET_BY_UID_PATH = "/api/annotations/"
 
     UPDATE_OPERATION = "PATCH"
-
-    def _request(self, method, path, data=None):
-        """Retry reads and repeatable writes after temporary failures."""
-        if method in ("GET", "PATCH", "DELETE"):
-            return self._retry(self.client.request, method, path, data)
-        return super()._request(method, path, data)
-
-    @staticmethod
-    @retry_with_delays_and_condition((1, 2), should_retry_error=_temporary_error)
-    def _retry(operation, *args):
-        """Retry a read, update or deletion after a temporary failure.
-
-        Args:
-            operation: The API method to call.
-            args: Arguments for the method.
-
-        Returns:
-            The decoded response.
-
-        Raises:
-            GrafanaAPIError: A permanent error occurred or all attempts failed.
-        """
-        return operation(*args)
 
     def get_by_id(self, annotation_id: int):
         """Read one annotation and resolve the dashboard UID if necessary.
