@@ -1,5 +1,6 @@
 ---
 version: 3
+dependencies: {}
 options:
   container_init: {}
   skip_pip_install: true
