@@ -220,8 +220,6 @@ def setup_module_object():
         + [["annotation_id", key] for key in filters],
     )
     AnnotationResource.validate(module)
-    if module.params["type"] is None:
-        module.fail_json(msg="type cannot be null.")
     start, end = module.params["time_from"], module.params["time_to"]
     if (start is None) != (end is None):
         module.fail_json(msg="time_from and time_to must both have values.")
