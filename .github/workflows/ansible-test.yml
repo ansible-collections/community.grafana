@@ -68,11 +68,12 @@ jobs:
       # ansible-test maps any path it does not recognize to every target, and
       # meta/runtime.yml is one of them. To keep a runtime.yml change from
       # running the whole suite, list the PR's changed files ourselves, leave
-      # out the ones in EXCLUDED_PATHS, and hand the list to ansible-test with
-      # --changed-from (see ANSIBLE_TEST_CHANGED_FROM in noxfile.py). The diff
-      # matches ansible-test's own: committed changes since the fork point,
-      # with renames listed as a delete and an add. An empty list runs no
-      # targets, and ansible-test exits 0 with a warning.
+      # out the ones in EXCLUDED_PATHS, rewrite the ones ansible-test cannot
+      # categorize at all to targets it can, and hand the list to ansible-test
+      # with --changed-from (see ANSIBLE_TEST_CHANGED_FROM in noxfile.py). The
+      # diff matches ansible-test's own: committed changes since the fork
+      # point, with renames listed as a delete and an add. An empty list runs
+      # no targets, and ansible-test exits 0 with a warning.
       - name: List changed files
         id: changes
         if: github.event_name == 'pull_request'
@@ -86,9 +87,63 @@ jobs:
           git diff --name-only --no-renames "origin/$BASE_REF...HEAD" > "$all"
           # grep exits 1 when it keeps no lines, which is not an error here.
           grep -vxF -f <(printf '%s' "$EXCLUDED_PATHS") "$all" > "$changed" || [ $? -eq 1 ]
+          # ansible-test cannot categorize plugins/callback/** paths and runs
+          # every target for them. Point such a path at the integration target
+          # named after the plugin (callback_<name>), the same convention
+          # ansible-test uses for connection and inventory plugins. Keep the
+          # original path when no such target exists, so those changes still
+          # run everything.
+          rewritten="$RUNNER_TEMP/rewritten-files.txt"
+          while IFS= read -r path; do
+            case "$path" in
+              plugins/callback/*.py)
+                name="$(basename "$path" .py)"
+                target="tests/integration/targets/callback_${name}"
+                if [ -d "$target" ]; then
+                  path="${target}/"
+                fi
+                ;;
+            esac
+            printf '%s\n' "$path"
+          done < "$changed" > "$rewritten"
+          mv "$rewritten" "$changed"
           echo "Changed files considered for test selection:"
           cat "$changed"
           echo "path=$changed" >> "$GITHUB_OUTPUT"
+
+      # --list-targets prints which targets the changes select without running
+      # anything. ansible-test must run from an
+      # ansible_collections/<namespace>/<collection> tree, so stage the checkout
+      # into that layout first. A changed path that ansible-test cannot
+      # categorize makes every target run; surface that in the job summary and
+      # as a warning instead of leaving it buried in the verbose ansible-test
+      # output. This step only reports: the integration step below, which uses
+      # the same --changed-from list, decides what actually runs.
+      - name: Show which integration targets the changes select
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        shell: bash
+        env:
+          CHANGED: ${{ steps.changes.outputs.path }}
+        run: |
+          venv="$RUNNER_TEMP/ansible-test-venv"
+          python3 -m venv "$venv"
+          "$venv/bin/pip" install --quiet ansible-core
+          tree="$RUNNER_TEMP/collection-tree/ansible_collections/community/grafana"
+          mkdir -p "$tree"
+          git archive HEAD | tar -x -C "$tree"
+          selected="$RUNNER_TEMP/selected-targets.txt"
+          cd "$tree"
+          "$venv/bin/ansible-test" integration --changed-from "$CHANGED" --list-targets 2>&1 | tee "$selected"
+          if grep -q "Path not categorized" "$selected"; then
+            echo "::warning::A changed path is not categorized by ansible-test, so every integration target will run."
+          fi
+          {
+            echo "### Integration targets selected by change detection"
+            echo '```'
+            cat "$selected"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Run integration tests
         uses: ansible-community/antsibull-nox@2408e4bf7fbcb80ee5ad702fce9551dcaaba0f34 # 1.11.2
