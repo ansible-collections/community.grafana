@@ -1,0 +1,39 @@
+---
+- name: Test Grafana annotations
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Report success
+      ansible.builtin.debug:
+        msg: Success
+      tags: success
+
+    - name: Simulate a failure
+      ansible.builtin.fail:
+        msg: Deployment failed
+      tags: failure
+
+    - name: Ignore a failure
+      ansible.builtin.fail:
+        msg: Ignored
+      ignore_errors: true
+      tags: ignored
+
+    - name: Recover from a failure
+      tags: rescued
+      block:
+        - name: Simulate a protected failure
+          ansible.builtin.fail:
+            msg: confidential-result
+          no_log: true
+      rescue:
+        - name: Confirm recovery
+          ansible.builtin.debug:
+            msg: Recovered
+
+    - name: Simulate an unreachable host
+      ansible.builtin.ping:
+      vars:
+        ansible_connection: ssh
+        ansible_ssh_executable: "{{ playbook_dir }}/offline"
+      tags: unreachable

@@ -1,0 +1,8 @@
+---
+minor_changes:
+  - grafana_annotations - Add the ``task_failure_annotations`` and ``annotate_check_mode`` options.
+    Both default to ``true`` to preserve existing behavior.
+  - grafana_annotations - Add status tags to final reports and the ``preview`` tag to check-mode annotations.
+bugfixes:
+  - grafana_annotations - Use the play recap to distinguish failures, unreachable hosts, and rescued failures.
+  - grafana_annotations - Apply dashboard and panel settings to start annotations.
