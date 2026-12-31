@@ -120,12 +120,9 @@ antsibull_nox.add_ansible_test_session(
 # affected by changes compared to the base branch (ANTSIBULL_BASE_BRANCH, or
 # development_branch in antsibull-nox.toml).
 #
-# CI does not use that on pull requests. It writes the changed files to a file
-# instead, leaving out paths that ansible-test would otherwise map to every
-# target (such as meta/runtime.yml), and names the file in
-# ANSIBLE_TEST_CHANGED_FROM. ansible-test then runs only the targets affected by
-# the listed files, and none when the list is empty.
-ANSIBLE_TEST_CHANGED_FROM = os.environ.get("ANSIBLE_TEST_CHANGED_FROM")
+# CI does not use that on pull requests. It picks the targets once, before the
+# test matrix starts (see the changes job in .github/workflows/ansible-test.yml),
+# and passes their names after `--`.
 GRAFANA_VERSION = os.environ.get("GRAFANA_VERSION") or DEFAULT_GRAFANA_VERSION
 GRAFANA_CONTAINER = os.environ.get("GRAFANA_CONTAINER") or "community-grafana-test"
 GRAFANA_NETWORK = os.environ.get("GRAFANA_NETWORK") or "community-grafana-test"
@@ -196,11 +193,6 @@ for _version in INTEGRATION_ANSIBLE_CORE_VERSIONS:
             GRAFANA_NETWORK,
             "--python",
             DEFAULT_PYTHON_VERSION,
-            *(
-                ["--changed-from", ANSIBLE_TEST_CHANGED_FROM]
-                if ANSIBLE_TEST_CHANGED_FROM
-                else []
-            ),
         ],
         default=False,
         ansible_core_version=_version,
