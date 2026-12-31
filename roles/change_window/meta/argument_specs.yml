@@ -1,0 +1,53 @@
+---
+argument_specs:
+  main:
+    short_description: Record a change window in Grafana
+    description:
+      - Call this role once at the start of an operation and again with its outcome.
+      - Supply connection settings through the C(group/community.grafana.grafana) module defaults.
+    options:
+      change_window_event:
+        description: The milestone to record.
+        type: str
+        required: true
+        choices: [start, completed, failed]
+      change_window_operation:
+        description: The operation name, such as C(deployment) or C(rollback).
+        type: str
+        required: true
+      change_window_correlation_id:
+        description: A public identifier for this change attempt. Related operations can share this identifier.
+        type: str
+        required: true
+      change_window_service:
+        description: The service that the operation affects.
+        type: str
+        required: true
+      change_window_environment:
+        description: The environment where the operation runs.
+        type: str
+        required: true
+      change_window_summary:
+        description: Public annotation text. By default the role describes the operation, event, service and environment.
+        type: str
+      change_window_tags:
+        description: Additional public tags for this event.
+        type: list
+        elements: str
+        default: []
+      change_window_dashboard_uid:
+        description: Dashboard UID. Omit this option for organization annotations.
+        type: str
+      change_window_panel_id:
+        description: Panel ID. This option requires a dashboard UID.
+        type: int
+      change_window_format:
+        description: Update one time range or create separate markers for each event.
+        type: str
+        choices: [range, markers]
+        default: range
+      change_window_failure_policy:
+        description: Use C(block) to stop execution if Grafana cannot record the start.
+        type: str
+        choices: [warn, block]
+        default: warn

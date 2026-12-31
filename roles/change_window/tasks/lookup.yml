@@ -1,0 +1,29 @@
+---
+- name: Find annotations for this operation  # noqa: args[module] - The play supplies url through module_defaults.
+  community.grafana.grafana_annotation_info:
+    type: annotation
+    correlation_key: "{{ change_window_correlation_id }}"
+    tags: "{{ __change_window_identity }}"
+    dashboard_uid: "{{ change_window_dashboard_uid | default(omit) }}"
+    panel_id: "{{ change_window_panel_id | default(omit) }}"
+  register: __change_window_search
+
+- name: Reject ambiguous windows and format changes
+  ansible.builtin.assert:
+    that:
+      - __change_window_matches | rejectattr('tags', 'contains', 'format:' ~ change_window_format) | list | length == 0
+      - __change_window_starts | length <= 1
+      - __change_window_terminal | length <= 1
+      - change_window_format == 'markers' or __change_window_matches | length <= 1
+      - change_window_format == 'range' or not __change_window_terminal or __change_window_starts | length == 1
+    fail_msg: The window has duplicate annotations, incomplete markers or a different format.
+    quiet: true
+
+- name: Check the start and the previous outcome
+  ansible.builtin.assert:
+    that:
+      - __change_window_matches | length > 0 or __change_window_start_failed
+      - not __change_window_terminal or ('event:' ~ change_window_event) in __change_window_terminal[0].tags
+    fail_msg: The window has no start or already has a different outcome.
+    quiet: true
+  when: change_window_event != 'start'

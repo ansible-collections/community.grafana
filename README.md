@@ -29,6 +29,8 @@ For more information about communication, see the [Ansible communication guide](
 
 Click on the name of a plugin or module to view that content's documentation:
 
+* **Roles**:
+  * [change_window](roles/change_window/README.md) records the start and outcome of an operation in Grafana.
 * **Connection Plugins**:
 * **Filter Plugins**:
 * **Inventory Source**:
@@ -37,6 +39,8 @@ Click on the name of a plugin or module to view that content's documentation:
 * **Lookup Plugins**:
   * [grafana_dashboard](https://docs.ansible.com/ansible/latest/collections/community/grafana/grafana_dashboard_lookup.html) (deprecated, will be removed in 4.0.0; use the grafana_dashboard_info module instead)
 * **Modules**:
+  * [grafana_annotation](https://docs.ansible.com/ansible/latest/collections/community/grafana/grafana_annotation_module.html)
+  * [grafana_annotation_info](https://docs.ansible.com/ansible/latest/collections/community/grafana/grafana_annotation_info_module.html)
   * [grafana_dashboard](https://docs.ansible.com/ansible/latest/collections/community/grafana/grafana_dashboard_module.html)
   * [grafana_datasource](https://docs.ansible.com/ansible/latest/collections/community/grafana/grafana_datasource_module.html)
   * [grafana_folder](https://docs.ansible.com/ansible/latest/collections/community/grafana/grafana_folder_module.html)
@@ -145,6 +149,11 @@ In your playbooks, you can set [module defaults](https://github.com/ansible/ansi
 Use the [Grafana reference rulebooks](extensions/eda/README.md) with Ansible Automation Platform.
 Start a job directly, request approval, or match a resolved alert to the original incident.
 The sample playbooks report identifiers on `localhost`.
+
+### Grafana annotations
+
+Use the [annotation guide](extensions/annotations/README.md) to display changes and playbook runs beside service metrics.
+See [how to record an approved change](extensions/annotations/README.md#record-an-approved-change) from an Event-Driven Ansible workflow.
 
 ## Testing and Development
 

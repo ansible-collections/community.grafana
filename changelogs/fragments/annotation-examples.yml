@@ -1,0 +1,3 @@
+---
+minor_changes:
+  - change_window - add examples for AAP credentials, execution environments and Grafana dashboards. The deployment example now accepts GRAFANA_BASE_URL and GRAFANA_VALIDATE_CERT.

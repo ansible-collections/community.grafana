@@ -280,6 +280,9 @@ Keep the workflow, job template, playbook, inventory and host limit in trusted c
 Never use alert labels to select them.
 Keep `include_events: false` to exclude the full event from job variables.
 
+If your approved job changes a service, you can [record the change in Grafana](../annotations/README.md#record-an-approved-change).
+The sample playbooks only report identifiers. They do not require a Grafana service account.
+
 ## Run the local tests
 
 Use a Python 3.12 virtual environment with Java available.

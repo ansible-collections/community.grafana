@@ -1,0 +1,140 @@
+{
+  "title": "Automation Change Timeline",
+  "uid": "automation-change-timeline",
+  "schemaVersion": 39,
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "timezone": "browser",
+  "templating": {
+    "list": [
+      {
+        "name": "metrics",
+        "label": "Metrics",
+        "type": "datasource",
+        "query": "prometheus"
+      },
+      {
+        "name": "service",
+        "label": "Service",
+        "type": "textbox",
+        "query": "payments",
+        "current": {
+          "text": "payments",
+          "value": "payments"
+        }
+      },
+      {
+        "name": "environment",
+        "label": "Environment",
+        "type": "textbox",
+        "query": "staging",
+        "current": {
+          "text": "staging",
+          "value": "staging"
+        }
+      },
+      {
+        "name": "event",
+        "label": "Event",
+        "type": "textbox",
+        "query": "completed",
+        "current": {
+          "text": "completed",
+          "value": "completed"
+        }
+      },
+      {
+        "name": "correlation",
+        "label": "Correlation",
+        "type": "textbox",
+        "query": "release-101",
+        "current": {
+          "text": "release-101",
+          "value": "release-101"
+        }
+      }
+    ]
+  },
+  "annotations": {
+    "list": [
+      {
+        "name": "Change windows",
+        "enable": true,
+        "hide": false,
+        "iconColor": "#FF9830",
+        "datasource": {
+          "type": "grafana",
+          "uid": "grafana"
+        },
+        "target": {
+          "type": "tags",
+          "matchAny": false,
+          "tags": [
+            "change_window",
+            "service:$service",
+            "environment:$environment",
+            "event:$event",
+            "ansible_correlation:$correlation"
+          ],
+          "limit": 100
+        }
+      },
+      {
+        "name": "Playbook reports",
+        "enable": false,
+        "hide": false,
+        "iconColor": "#5794F2",
+        "datasource": {
+          "type": "grafana",
+          "uid": "grafana"
+        },
+        "target": {
+          "type": "tags",
+          "matchAny": false,
+          "tags": [
+            "ansible_report"
+          ],
+          "limit": 100
+        }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Scrape status · $service / $environment",
+      "description": "Prometheus reports 1 for a successful scrape and 0 for a failed scrape.",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 12
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${metrics}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "up{job=\"$service\", environment=\"$environment\"}",
+          "legendFormat": "{{instance}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${metrics}"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "min": 0,
+          "max": 1
+        },
+        "overrides": []
+      }
+    }
+  ]
+}

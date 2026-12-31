@@ -1,0 +1,76 @@
+---
+- name: Record a simulated deployment in Grafana
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  module_defaults:
+    group/community.grafana.grafana:
+      url: "{{ instance_url }}"
+      validate_certs: "{{ lookup('ansible.builtin.env', 'GRAFANA_VALIDATE_CERT') | default('true', true) | bool }}"
+      grafana_api_key: "{{ lookup('ansible.builtin.env', 'GRAFANA_API_KEY') }}"
+  vars:
+    instance_url: "{{ lookup('ansible.builtin.env', 'GRAFANA_BASE_URL') or lookup('ansible.builtin.env', 'GRAFANA_URL') }}"
+    scenario: success
+    change_window_service: payments
+    change_window_environment: staging
+    change_window_operation: deployment
+    change_window_correlation_id: "{{ release_id }}"
+    change_window_failure_policy: block
+  tasks:
+    - name: Check the scenario and Grafana connection settings
+      ansible.builtin.assert:
+        that:
+          - scenario in ['success', 'failure', 'rollback_failed']
+          - instance_url | length > 0
+          - lookup('ansible.builtin.env', 'GRAFANA_API_KEY') | length > 0
+        quiet: true
+
+    - name: Record the deployment start
+      ansible.builtin.include_role:
+        name: community.grafana.change_window
+      vars:
+        change_window_event: start
+
+    - name: Simulate deployment and recovery
+      block:
+        - name: Simulate the health check after deployment
+          ansible.builtin.assert:
+            that: scenario == 'success'
+            fail_msg: The new version failed the health check.
+      rescue:
+        - name: Record the deployment failure
+          ansible.builtin.include_role:
+            name: community.grafana.change_window
+          vars:
+            change_window_event: failed
+
+        - name: Restore the previous version
+          vars:
+            change_window_operation: rollback
+            change_window_failure_policy: warn
+          block:
+            - name: Record the rollback start
+              ansible.builtin.include_role:
+                name: community.grafana.change_window
+              vars:
+                change_window_event: start
+
+            - name: Simulate the health check after rollback
+              ansible.builtin.debug:
+                msg: "Recovery succeeded = {{ scenario != 'rollback_failed' }}"
+
+            - name: Record the rollback outcome
+              ansible.builtin.include_role:
+                name: community.grafana.change_window
+              vars:
+                change_window_event: "{{ 'failed' if scenario == 'rollback_failed' else 'completed' }}"
+
+        - name: Preserve the deployment failure
+          ansible.builtin.fail:
+            msg: "Deployment failed. Rollback {{ 'failed' if scenario == 'rollback_failed' else 'succeeded' }}."
+
+    - name: Record the deployment completion
+      ansible.builtin.include_role:
+        name: community.grafana.change_window
+      vars:
+        change_window_event: completed
