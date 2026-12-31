@@ -1,0 +1,5 @@
+---
+bugfixes:
+  - grafana_folder, grafana_silence, grafana_team - include the Grafana error body or underlying
+    network error message in ``body`` when API requests fail
+    (https://github.com/ansible-collections/community.grafana/issues/442).

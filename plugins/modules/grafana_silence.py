@@ -250,7 +250,9 @@ class GrafanaSilenceInterface(object):
         elif status_code == 400:
             self._module.fail_json(failed=True, msg=info)
         self._module.fail_json(
-            failed=True, msg="Grafana Silences API answered with HTTP %d" % status_code
+            failed=True,
+            msg="Grafana Silences API answered with HTTP %d" % status_code,
+            body=base.error_body(info),
         )
 
     def switch_organization(self, org_id):

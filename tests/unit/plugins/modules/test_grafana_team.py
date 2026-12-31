@@ -524,3 +524,28 @@ class TestGrafanaTeamWorkflow(ModuleTestCase):
         run_module(grafana_team.main, dict(TEAM_ARGS, org_name="Ops"))
 
         assert len(api.sent("POST", "/api/user/using/4")) == 1
+
+    def test_server_error_returns_error_body(self, mocker):
+        api = FakeGrafana()
+        api.route("POST", "/api/user/using/1")
+        api.route("GET", "/api/health", {"version": "11.0.0"})
+        api.route("GET", SEARCH, {"message": "internal error"}, status=500)
+        mocker.patch.object(grafana_team, "fetch_url", side_effect=api)
+
+        result = run_module(grafana_team.main, TEAM_ARGS, expect_success=False)
+
+        assert result["msg"] == "Grafana Teams API answered with HTTP 500"
+        assert result["body"] == {"message": "internal error"}
+
+    def test_connection_error_returns_underlying_message(self, mocker):
+        err = "Request failed: <urlopen error [Errno -2] Name or service not known>"
+        api = FakeGrafana()
+        api.route("POST", "/api/user/using/1")
+        api.route("GET", "/api/health", {"version": "11.0.0"})
+        api.route("GET", SEARCH, status=-1, info={"msg": err})
+        mocker.patch.object(grafana_team, "fetch_url", side_effect=api)
+
+        result = run_module(grafana_team.main, TEAM_ARGS, expect_success=False)
+
+        assert result["msg"] == "Grafana Teams API answered with HTTP -1"
+        assert result["body"] == err

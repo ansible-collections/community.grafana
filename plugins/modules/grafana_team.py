@@ -309,7 +309,9 @@ class GrafanaTeamInterface(object):
         elif status_code == 200:
             return self._module.from_json(resp.read())
         self._module.fail_json(
-            failed=True, msg="Grafana Teams API answered with HTTP %d" % status_code
+            failed=True,
+            msg="Grafana Teams API answered with HTTP %d" % status_code,
+            body=base.error_body(info),
         )
 
     def get_version(self):
