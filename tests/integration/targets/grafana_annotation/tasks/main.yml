@@ -1,0 +1,34 @@
+---
+- name: Test annotation modules
+  vars:
+    marker_fields:
+      type: annotation
+      alert_id: null
+      alert_uid: null
+      alert_name: null
+      previous_state: null
+      new_state: null
+  module_defaults:
+    community.grafana.grafana_annotation: &credentials
+      grafana_url: "{{ grafana_url }}"
+      grafana_user: "{{ grafana_username }}"
+      grafana_password: "{{ grafana_password }}"
+    community.grafana.grafana_annotation_info: *credentials
+    community.grafana.grafana_dashboard: *credentials
+    community.grafana.grafana_user: *credentials
+  block:
+    - name: Test organization annotation creation, search, updates and deletion
+      ansible.builtin.include_tasks: organization_annotations.yml
+
+    - name: Test dashboard and panel filters and viewer permissions
+      ansible.builtin.include_tasks: dashboard_annotations.yml
+
+    - name: Test alert event filters and write protection
+      ansible.builtin.include_tasks: alert_annotations.yml
+
+    - name: Verify authentication failures
+      community.grafana.grafana_annotation_info:
+        grafana_user: missing-annotation-user
+        grafana_password: invalid-password
+      register: invalid_auth
+      failed_when: invalid_auth.status | default(0) != 401

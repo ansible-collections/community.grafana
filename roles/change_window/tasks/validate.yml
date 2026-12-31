@@ -1,0 +1,36 @@
+---
+- name: Validate the correlation ID, summary and annotation scope
+  ansible.builtin.assert:
+    that:
+      - change_window_correlation_id | trim | length > 0
+      - change_window_summary is undefined or change_window_summary | trim | length > 0
+      - change_window_dashboard_uid is undefined or change_window_dashboard_uid | trim | length > 0
+      - change_window_panel_id is undefined or (change_window_dashboard_uid is defined and change_window_panel_id | int > 0)
+    quiet: true
+
+- name: Check the values used in Grafana identity tags
+  ansible.builtin.assert:
+    that:
+      - __change_window_value | length > 0
+      - __change_window_value == __change_window_value | trim
+      - "':' not in __change_window_value"
+    quiet: true
+  loop:
+    - "{{ change_window_operation }}"
+    - "{{ change_window_service }}"
+    - "{{ change_window_environment }}"
+  loop_control:
+    loop_var: __change_window_value
+
+- name: Check that additional tags have valid names and values
+  ansible.builtin.assert:
+    that:
+      - __change_window_parts | length <= 2
+      - "'' not in __change_window_parts"
+      - __change_window_parts[0] not in ['ansible_correlation', 'change_window', 'operation', 'service', 'environment', 'event', 'outcome', 'format']
+    quiet: true
+  vars:
+    __change_window_parts: "{{ __change_window_tag.split(':') | map('trim') | list }}"
+  loop: "{{ change_window_tags }}"
+  loop_control:
+    loop_var: __change_window_tag
