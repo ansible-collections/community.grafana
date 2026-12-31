@@ -259,3 +259,22 @@ class TestGrafanaSilenceModule(ModuleTestCase):
             "status": 400,
             "body": b'{"message": "bad matcher"}',
         }
+
+    def test_server_error_returns_error_body(self, mocker):
+        api = build_api(mocker)
+        api.route("GET", SILENCES, {"message": "internal error"}, status=500)
+
+        result = run_module(grafana_silence.main, SILENCE_ARGS, expect_success=False)
+
+        assert result["msg"] == "Grafana Silences API answered with HTTP 500"
+        assert result["body"] == {"message": "internal error"}
+
+    def test_connection_error_returns_underlying_message(self, mocker):
+        err = "Request failed: <urlopen error [Errno -2] Name or service not known>"
+        api = build_api(mocker)
+        api.route("GET", SILENCES, status=-1, info={"msg": err})
+
+        result = run_module(grafana_silence.main, SILENCE_ARGS, expect_success=False)
+
+        assert result["msg"] == "Grafana Silences API answered with HTTP -1"
+        assert result["body"] == err
