@@ -18,7 +18,21 @@ __metaclass__ = type
 from typing import Optional, Union
 from urllib.parse import quote, urlencode
 
-from ._client import GrafanaClient, GrafanaNotFoundError
+from ansible.module_utils.api import retry_with_delays_and_condition
+
+from ._client import GrafanaAPIError, GrafanaClient, GrafanaNotFoundError
+
+
+def _temporary_error(error):
+    """Return True for connection failures and temporary HTTP errors."""
+    return isinstance(error, GrafanaAPIError) and error.status in (
+        None,
+        429,
+        500,
+        502,
+        503,
+        504,
+    )
 
 
 class GrafanaApi:
@@ -51,8 +65,43 @@ class GrafanaApi:
         self.client = client
 
     def _request(self, method: str, path: str, data: Optional[dict] = None):
-        """Send a request with the retry policy of this resource."""
-        return self.client.request(method, path, data=data)
+        """Send a request with the retry policy of this resource.
+
+        Every operation but POST is retried after a temporary failure.
+        POST is not retried because repeating it could create a second
+        object.
+
+        Args:
+            method: The HTTP method of the request.
+            path: The API path to request.
+            data: The payload to send.
+
+        Returns:
+            The decoded response.
+
+        Raises:
+            GrafanaAPIError: A permanent error occurred or all attempts failed.
+        """
+        if method == "POST":
+            return self.client.request(method, path, data=data)
+        return self._retry(self.client.request, method, path, data)
+
+    @staticmethod
+    @retry_with_delays_and_condition((1, 2), should_retry_error=_temporary_error)
+    def _retry(operation, *args):
+        """Retry a request after a temporary failure.
+
+        Args:
+            operation: The API method to call.
+            args: Arguments for the method.
+
+        Returns:
+            The decoded response.
+
+        Raises:
+            GrafanaAPIError: A permanent error occurred or all attempts failed.
+        """
+        return operation(*args)
 
     def _format_path(
         self,

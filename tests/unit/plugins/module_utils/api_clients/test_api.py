@@ -187,6 +187,70 @@ class TestWrites:
             things.delete("a")
 
 
+class TestRetries:
+    """Temporary failures are retried for every operation but POST."""
+
+    @pytest.mark.parametrize("status", [429, 500, 502, 503, 504])
+    def test_reads_are_retried(self, api, things, mocker, status):
+        sleep = mocker.patch("ansible.module_utils.api.time.sleep")
+        api.route("GET", "/api/things/uid/a", status=status)
+
+        with pytest.raises(GrafanaAPIError):
+            things.get_by_uid("a")
+
+        assert len(api.requests) == 3
+        assert sleep.call_args_list == [mocker.call(1), mocker.call(2)]
+
+    def test_permanent_errors_are_not_retried(self, api, things):
+        api.route("GET", "/api/things/uid/a", status=403)
+
+        with pytest.raises(GrafanaAPIError):
+            things.get_by_uid("a")
+
+        assert len(api.requests) == 1
+
+    @pytest.mark.parametrize("verb", ["PUT", "PATCH"])
+    def test_updates_are_retried(self, api, things, mocker, verb):
+        sleep = mocker.patch("ansible.module_utils.api.time.sleep")
+        api.route(verb, "/api/things/uid/a", status=503)
+        api.route(verb, "/api/things/uid/a", {"message": "updated"})
+        operation = None if verb == "PUT" else verb
+
+        things.update("a", {"name": "a"}, operation=operation)
+
+        sleep.assert_called_once_with(1)
+        assert len(api.requests) == 2
+
+    def test_deletes_are_retried(self, api, things, mocker):
+        sleep = mocker.patch("ansible.module_utils.api.time.sleep")
+        api.route("DELETE", "/api/things/uid/a", status=503)
+        api.route("DELETE", "/api/things/uid/a", {"message": "deleted"})
+
+        assert things.delete("a") == {"message": "deleted"}
+        sleep.assert_called_once_with(1)
+        assert len(api.requests) == 2
+
+    def test_missing_after_retry_is_none(self, api, things, mocker):
+        """A 404 on a retried delete is still handled as a missing object."""
+        mocker.patch("ansible.module_utils.api.time.sleep")
+        api.route("DELETE", "/api/things/uid/a", status=503)
+        api.route("DELETE", "/api/things/uid/a", status=404)
+
+        assert things.delete("a") is None
+        assert len(api.requests) == 2
+
+    def test_creates_are_not_retried(self, api, things, mocker):
+        """POST is sent once because repeating it could create two objects."""
+        sleep = mocker.patch("ansible.module_utils.api.time.sleep")
+        api.route("POST", "/api/things", status=503)
+
+        with pytest.raises(GrafanaAPIError):
+            things.create({"name": "a"})
+
+        sleep.assert_not_called()
+        assert len(api.requests) == 1
+
+
 @pytest.mark.parametrize(
     "method,args,verb,suffix",
     [

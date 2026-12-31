@@ -261,8 +261,6 @@ def setup_module_object():
     )
     AnnotationResource.validate(module)
     params = module.params
-    if params["state"] is None:
-        module.fail_json(msg="state cannot be null.")
     if params["annotation_id"] is None:
         if params["state"] == "absent":
             module.fail_json(msg="state=absent requires annotation_id.")

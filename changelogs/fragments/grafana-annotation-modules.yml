@@ -1,0 +1,3 @@
+minor_changes:
+  - Add the ``grafana_annotation`` and ``grafana_annotation_info`` modules to create, update, delete and look up Grafana annotations.
+  - The Grafana API clients now retry requests that fail with a connection error or HTTP 429, 500, 502, 503 or 504. Requests that create an object are sent only once.
