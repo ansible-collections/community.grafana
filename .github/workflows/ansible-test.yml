@@ -2,7 +2,8 @@
 # Integration tests run through antsibull-nox (see noxfile.py and antsibull-nox.toml).
 # Each session starts its own Grafana container, so no service is needed here.
 #
-# On pull requests, ansible-test runs only the targets affected by the PR.
+# On pull requests, the changes job picks the targets affected by the PR, and
+# the matrix runs only those, or is skipped when there are none.
 # Pushes, manual runs and the weekly schedule run every target.
 name: CI
 
@@ -46,34 +47,39 @@ jobs:
           echo "grafana=$(jq -c . .github/versions/grafana.json)" >> "$GITHUB_OUTPUT"
           echo "ansible=$(jq -c . .github/versions/ansible-nox.json)" >> "$GITHUB_OUTPUT"
 
-  integration:
-    needs: versions
-    name: Integration (Ⓐ${{ matrix.ansible }}, Grafana ${{ matrix.grafana_version }})
+  # Pick the integration targets once, before the matrix starts, instead of
+  # starting every matrix job only to find out it has nothing to run.
+  # On pull requests, ansible-test's change detection picks the targets the
+  # PR affects. On other events the steps are skipped and the outputs fall
+  # back to run=true with no target filter, so every target runs.
+  changes:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
-    continue-on-error: ${{ matrix.ansible == 'devel' }}
-    strategy:
-      fail-fast: false
-      matrix:
-        grafana_version: ${{ fromJSON(needs.versions.outputs.grafana) }}
-        ansible: ${{ fromJSON(needs.versions.outputs.ansible) }}
+    outputs:
+      run: ${{ steps.select.outputs.run || 'true' }}
+      targets: ${{ steps.select.outputs.targets }}
+    defaults:
+      run:
+        # ansible-test only works inside an
+        # ansible_collections/<namespace>/<collection> tree.
+        working-directory: ansible_collections/community/grafana
     steps:
       # Listing the PR's changes diffs against the base branch, so it needs full history.
       - name: Check out collection
+        if: github.event_name == 'pull_request'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
+          path: ansible_collections/community/grafana
 
       # ansible-test maps any path it does not recognize to every target, and
       # meta/runtime.yml is one of them. To keep a runtime.yml change from
       # running the whole suite, list the PR's changed files ourselves, leave
       # out the ones in EXCLUDED_PATHS, rewrite the ones ansible-test cannot
       # categorize at all to targets it can, and hand the list to ansible-test
-      # with --changed-from (see ANSIBLE_TEST_CHANGED_FROM in noxfile.py). The
-      # diff matches ansible-test's own: committed changes since the fork
-      # point, with renames listed as a delete and an add. An empty list runs
-      # no targets, and ansible-test exits 0 with a warning.
+      # with --changed-from. The diff matches ansible-test's own: committed
+      # changes since the fork point, with renames listed as a delete and an
+      # add.
       - name: List changed files
         id: changes
         if: github.event_name == 'pull_request'
@@ -111,58 +117,102 @@ jobs:
           cat "$changed"
           echo "path=$changed" >> "$GITHUB_OUTPUT"
 
-      # --list-targets prints which targets the changes select without running
-      # anything. ansible-test must run from an
-      # ansible_collections/<namespace>/<collection> tree, so stage the checkout
-      # into that layout first. A changed path that ansible-test cannot
-      # categorize makes every target run; surface that in the job summary and
-      # as a warning instead of leaving it buried in the verbose ansible-test
-      # output. This step only reports: the integration step below, which uses
-      # the same --changed-from list, decides what actually runs.
-      - name: Show which integration targets the changes select
+      # --list-targets runs nothing: it prints the selected target names on
+      # stdout and its log on stderr. The --docker and --python values match
+      # the integration sessions in noxfile.py, so targets are filtered for the
+      # same environment. When no target is selected (for example, a PR that
+      # only touches docs or workflows), ansible-test exits 0 and prints no
+      # names, and the matrix is skipped. A changed path that ansible-test
+      # cannot categorize selects every target; flag that with a warning.
+      - name: Select integration targets
+        id: select
         if: github.event_name == 'pull_request'
-        continue-on-error: true
-        shell: bash
         env:
           CHANGED: ${{ steps.changes.outputs.path }}
         run: |
           venv="$RUNNER_TEMP/ansible-test-venv"
           python3 -m venv "$venv"
           "$venv/bin/pip" install --quiet ansible-core
-          tree="$RUNNER_TEMP/collection-tree/ansible_collections/community/grafana"
-          mkdir -p "$tree"
-          git archive HEAD | tar -x -C "$tree"
           selected="$RUNNER_TEMP/selected-targets.txt"
-          cd "$tree"
-          "$venv/bin/ansible-test" integration --changed-from "$CHANGED" --list-targets 2>&1 | tee "$selected"
-          if grep -q "Path not categorized" "$selected"; then
+          log="$RUNNER_TEMP/ansible-test.log"
+          if ! "$venv/bin/ansible-test" integration --docker default --python 3.13 \
+              --changed-from "$CHANGED" --list-targets > "$selected" 2> "$log"; then
+            cat "$log"
+            exit 1
+          fi
+          cat "$log"
+          # The names are passed to the matrix as arguments, so only accept
+          # plain target directory names.
+          if grep -vqE '^[A-Za-z0-9_.-]+$' "$selected"; then
+            echo "::error::ansible-test listed an unexpected target name."
+            cat "$selected"
+            exit 1
+          fi
+          if grep -q "Path not categorized" "$log"; then
             echo "::warning::A changed path is not categorized by ansible-test, so every integration target will run."
           fi
+          if [ -s "$selected" ]; then
+            run=true
+          else
+            run=false
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "targets=$(paste -sd ' ' "$selected")" >> "$GITHUB_OUTPUT"
           {
             echo "### Integration targets selected by change detection"
-            echo '```'
-            cat "$selected"
-            echo '```'
+            if [ "$run" = true ]; then
+              sed 's/^/- /' "$selected"
+            else
+              echo "None. The integration matrix is skipped."
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
 
+  integration:
+    needs:
+      - versions
+      - changes
+    if: needs.changes.outputs.run == 'true'
+    name: Integration (Ⓐ${{ matrix.ansible }}, Grafana ${{ matrix.grafana_version }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    continue-on-error: ${{ matrix.ansible == 'devel' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        grafana_version: ${{ fromJSON(needs.versions.outputs.grafana) }}
+        ansible: ${{ fromJSON(needs.versions.outputs.ansible) }}
+    steps:
+      - name: Check out collection
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The targets from the changes job are passed to ansible-test as
+      # arguments. Empty (outside pull requests) means every target.
       - name: Run integration tests
         uses: ansible-community/antsibull-nox@2408e4bf7fbcb80ee5ad702fce9551dcaaba0f34 # 1.11.2
         env:
           GRAFANA_VERSION: ${{ matrix.grafana_version }}
-          ANSIBLE_TEST_CHANGED_FROM: ${{ steps.changes.outputs.path }}
         with:
           sessions: ansible-test-integration-${{ matrix.ansible }}
           extra-python-versions: "3.13"
+          extra-args: ${{ needs.changes.outputs.targets }}
 
-  # Stable status check name for branch protection.
+  # Stable status check name for branch protection. The integration matrix is
+  # skipped when a pull request selects no targets, which counts as passing.
+  # If versions or changes fails, integration is skipped too, but the failed
+  # job itself fails this check.
   integration-check:
     name: integration-check
     if: always()
     needs:
+      - versions
+      - changes
       - integration
     runs-on: ubuntu-latest
     steps:
       - name: Decide whether the needed jobs succeeded or failed
         uses: re-actors/alls-green@b5b5b37504aa4183270bd3d855c52a67f212be35 # v1.3.0
         with:
+          allowed-skips: integration
           jobs: ${{ toJSON(needs) }}
