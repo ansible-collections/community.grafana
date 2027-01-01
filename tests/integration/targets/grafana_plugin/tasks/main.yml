@@ -1,4 +1,7 @@
 ---
+- name: Check version precedence using an offline CLI fixture
+  ansible.builtin.include_tasks: semver.yml
+
 - name: Set up the Grafana CLI
   ansible.builtin.include_tasks: setup_cli.yml
 

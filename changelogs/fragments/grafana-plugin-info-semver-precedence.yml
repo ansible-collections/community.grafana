@@ -1,0 +1,2 @@
+bugfixes:
+  - grafana_plugin_info - compare semantic plugin versions in precedence order, including pre-releases and ignoring build metadata.

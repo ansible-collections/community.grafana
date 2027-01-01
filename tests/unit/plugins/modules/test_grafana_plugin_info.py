@@ -78,6 +78,14 @@ class TestFilterByNames:
         pytest.param("1.0.0", None, None, id="installed_unknown"),
         pytest.param("1.0.0", "1.beta", True, id="mixed_types_differ"),
         pytest.param("1.beta", "1.beta", False, id="mixed_types_same"),
+        pytest.param("1.0.0-rc.1", "1.0.0", False, id="prerelease_older"),
+        pytest.param("1.0.0", "1.0.0-rc.1", True, id="release_newer"),
+        pytest.param("1.0.0+2", "1.0.0+1", False, id="build_metadata"),
+        pytest.param("1.0.0-rc.10", "1.0.0-rc.2", True, id="numeric_prerelease"),
+        pytest.param("1.0.0-beta", "1.0.0-alpha.1", True, id="text_prerelease"),
+        pytest.param("1.0.0-alpha.1", "1.0.0-alpha", True, id="longer_prerelease"),
+        pytest.param("1.0.0-1", "1.0.0-alpha", False, id="numeric_before_text"),
+        pytest.param("1.0.1-alpha", "1.0.0", True, id="higher_patch_prerelease"),
     ],
 )
 def test_is_newer_version(latest, installed, expected):

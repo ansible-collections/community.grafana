@@ -1,0 +1,73 @@
+---
+# Use a local CLI stub so version precedence can be tested without a repository
+# connection or changes to the installed Grafana plugins.
+- name: Create a temporary directory for the version fixture
+  ansible.builtin.tempfile:
+    state: directory
+    suffix: grafana-semver
+  register: semver_cli
+
+- name: Test version precedence through grafana_plugin_info
+  environment:
+    PATH: "{{ semver_cli.path }}:{{ ansible_facts.env.PATH }}"
+  block:
+    - name: Create a fake Grafana CLI
+      ansible.builtin.copy:
+        dest: "{{ semver_cli.path }}/grafana-cli"
+        mode: "0755"
+        content: |
+          #!/bin/sh
+          while [ "$#" -gt 0 ] && [ "$1" != "plugins" ]; do shift; done
+          [ "$#" -gt 0 ] || exit 1
+          shift
+          case "$1" in
+            ls)
+              printf '%s\n' 'installed plugins:' \
+                'test-stable @ 1.0.0' \
+                'test-rc @ 1.0.0-rc.1' \
+                'test-build @ 1.0.0+1'
+              ;;
+            list-remote)
+              printf '%s\n' \
+                'id: test-stable version: 1.0.0-rc.1' \
+                'id: test-rc version: 1.0.0' \
+                'id: test-build version: 1.0.0+2'
+              ;;
+            list-versions)
+              case "$2" in
+                test-stable) printf '%s\n' '1.0.0-rc.1' ;;
+                test-rc) printf '%s\n' '1.0.0' ;;
+                test-build) printf '%s\n' '1.0.0+2' ;;
+                *) exit 1 ;;
+              esac
+              ;;
+            *) exit 1 ;;
+          esac
+
+    - name: Gather versions of installed plugins
+      community.grafana.grafana_plugin_info:
+        names: [test-stable, test-rc, test-build]
+      register: semver_versions
+
+    - name: Gather versions from the repository listing instead
+      community.grafana.grafana_plugin_info:
+        names: [test-stable, test-rc, test-build]
+        collect_remote_plugins: true
+        collect_available_versions: false
+      register: semver_remote
+
+    - name: Check pre-release and build precedence for both collection methods
+      ansible.builtin.assert:
+        that:
+          - not item.local_plugins['test-stable'].can_update
+          - item.local_plugins['test-rc'].can_update
+          - not item.local_plugins['test-build'].can_update
+      loop:
+        - "{{ semver_versions }}"
+        - "{{ semver_remote }}"
+
+  always:
+    - name: Remove the temporary CLI fixture
+      ansible.builtin.file:
+        path: "{{ semver_cli.path }}"
+        state: absent

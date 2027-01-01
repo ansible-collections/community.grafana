@@ -142,6 +142,7 @@ remote_plugins:
       latest_version: "2.1.8"
 """
 
+import re
 import traceback
 
 from ansible.module_utils.basic import AnsibleModule
@@ -152,6 +153,36 @@ from ansible_collections.community.grafana.plugins.module_utils.base import (
 from ansible_collections.community.grafana.plugins.module_utils._cli import (
     GrafanaPluginsCli,
 )
+
+_SEMVER = re.compile(
+    r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)"
+    r"(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?"
+    r"(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?"
+)
+
+
+def _semver_precedence(version):
+    """Return the SemVer precedence key, or None for non-SemVer versions."""
+    match = _SEMVER.fullmatch(version)
+    if match is None:
+        return None
+
+    major, minor, patch, prerelease = match.groups()
+    identifiers = []
+    if prerelease is not None:
+        for value in prerelease.split("."):
+            if value.isdigit():
+                # Leading zeros in numeric pre-release identifiers are invalid SemVer.
+                if len(value) > 1 and value.startswith("0"):
+                    return None
+                # Numeric identifiers sort before non-numeric identifiers.
+                identifiers.append((0, int(value)))
+            else:
+                identifiers.append((1, value))
+
+    # A release sorts after all pre-releases of the same core version.
+    # Build metadata is deliberately excluded from the precedence key.
+    return (int(major), int(minor), int(patch), prerelease is None, identifiers)
 
 
 class PluginInfoModule(GrafanaModuleBase):
@@ -237,8 +268,9 @@ class PluginInfoModule(GrafanaModuleBase):
         """
         Check whether the latest available version is newer than the installed version.
 
-        If the versions cannot be compared, for example ``1.0.0`` and ``1.0.0-beta``, any
-        difference between them is treated as newer.
+        Semantic versions are compared according to SemVer precedence. For versions
+        that are not SemVer, LooseVersion comparison is used as before. If those versions
+        cannot be compared, any difference between them is treated as newer.
 
         Args:
             latest: The latest available version.
@@ -251,10 +283,15 @@ class PluginInfoModule(GrafanaModuleBase):
         if latest is None or installed is None:
             return None
 
+        latest_semver = _semver_precedence(latest)
+        installed_semver = _semver_precedence(installed)
+        if latest_semver is not None and installed_semver is not None:
+            return latest_semver > installed_semver
+
         try:
             return LooseVersion(latest) > LooseVersion(installed)
         except TypeError:
-            # LooseVersion cannot compare mixed int/str components, e.g. 1.0.0 vs 1.0.0-beta
+            # LooseVersion cannot compare mixed int/str components, e.g. 1.0.0 vs 1.beta
             return latest != installed
 
 
