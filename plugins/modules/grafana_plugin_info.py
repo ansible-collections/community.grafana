@@ -116,10 +116,17 @@ local_plugins:
     - C(available_versions) is the list of versions available in the remote repository, newest
       first. It is empty if O(collect_available_versions=false), or if the plugin could not be
       found in the remote repository (for example, if it was installed from a URL).
-    - C(can_update) is true if a newer version than C(installed_version) is available. It is null
-      if the latest available version could not be determined. If
-      O(collect_available_versions=false) but O(collect_remote_plugins=true), the latest version
-      from RV(remote_plugins) is used.
+    - C(can_update) depends on which data is collected. Versions are not parsed.
+    - If O(collect_available_versions=true), the order reported by the remote repository is used.
+      C(can_update) is true if a version is listed before C(installed_version) in
+      C(available_versions). It is null if C(installed_version) is not in C(available_versions),
+      for example a pre-release or custom build that the remote repository does not list.
+    - If O(collect_available_versions=false) but O(collect_remote_plugins=true), the latest version
+      from RV(remote_plugins) is used, and C(can_update) is true if it is different from
+      C(installed_version). This matches how M(community.grafana.grafana_plugin) decides whether
+      to install the latest version. It can also mean that C(installed_version) is newer than the
+      latest remote version, so installing the latest version would be a downgrade.
+    - C(can_update) is null if the latest available version could not be determined.
   type: dict
   returned: always
   sample:
@@ -143,9 +150,9 @@ remote_plugins:
 """
 
 import traceback
+from typing import List, Optional
 
 from ansible.module_utils.basic import AnsibleModule
-from ansible.module_utils.compat.version import LooseVersion
 from ansible_collections.community.grafana.plugins.module_utils.base import (
     GrafanaModuleBase,
 )
@@ -227,35 +234,44 @@ class PluginInfoModule(GrafanaModuleBase):
             local_plugins[plugin_id] = {
                 "installed_version": installed_version,
                 "available_versions": available_versions,
-                "can_update": self._is_newer_version(latest, installed_version),
+                "can_update": self._is_newer_version(
+                    latest, installed_version, available_versions
+                ),
             }
 
         return local_plugins
 
     @staticmethod
-    def _is_newer_version(latest: str, installed: str) -> bool:
+    def _is_newer_version(
+        latest: str, installed: str, available_versions: Optional[List[str]] = None
+    ) -> Optional[bool]:
         """
-        Check whether the latest available version is newer than the installed version.
+        Check whether the remote repository has a newer version than the installed version.
 
-        If the versions cannot be compared, for example ``1.0.0`` and ``1.0.0-beta``, any
-        difference between them is treated as newer.
+        Versions are not parsed. If ``available_versions`` is given, the order reported by
+        the CLI is used, so a version is newer if it is listed before ``installed``.
+        Otherwise, any difference between ``latest`` and ``installed`` is treated as newer,
+        which matches how grafana_plugin decides whether to install the latest version.
 
         Args:
             latest: The latest available version.
             installed: The installed version.
+            available_versions: The available versions, newest first, as reported by the
+                CLI. If empty or None, only ``latest`` is used.
 
         Returns:
-            True if ``latest`` is newer than ``installed``, False if it is not,
-                or None if either version is None.
+            True if a newer version is available, False if it is not, or None if either
+                version is None, or if ``installed`` is not in ``available_versions``.
         """
         if latest is None or installed is None:
             return None
 
-        try:
-            return LooseVersion(latest) > LooseVersion(installed)
-        except TypeError:
-            # LooseVersion cannot compare mixed int/str components, e.g. 1.0.0 vs 1.0.0-beta
-            return latest != installed
+        if available_versions:
+            if installed not in available_versions:
+                return None
+            return available_versions.index(installed) > 0
+
+        return latest != installed
 
 
 def main():

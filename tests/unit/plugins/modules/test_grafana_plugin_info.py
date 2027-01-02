@@ -70,19 +70,41 @@ class TestFilterByNames:
 @pytest.mark.parametrize(
     "latest, installed, expected",
     [
-        pytest.param("2.0.0", "1.0.0", True, id="newer"),
+        pytest.param("2.0.0", "1.0.0", True, id="differs"),
         pytest.param("1.0.0", "1.0.0", False, id="same"),
-        pytest.param("1.0.0", "2.0.0", False, id="older"),
-        pytest.param("1.10.0", "1.9.0", True, id="numeric_not_lexical"),
+        pytest.param("1.0.0", "2.0.0", True, id="differs_treated_as_newer"),
+        pytest.param("1.0.0", "1.0.0-beta", True, id="prerelease_installed"),
         pytest.param(None, "1.0.0", None, id="latest_unknown"),
         pytest.param("1.0.0", None, None, id="installed_unknown"),
-        pytest.param("1.0.0", "1.beta", True, id="mixed_types_differ"),
-        pytest.param("1.beta", "1.beta", False, id="mixed_types_same"),
     ],
 )
-def test_is_newer_version(latest, installed, expected):
+def test_is_newer_version_without_available_versions(latest, installed, expected):
     assert (
         grafana_plugin_info.PluginInfoModule._is_newer_version(latest, installed)
+        is expected
+    )
+
+
+@pytest.mark.parametrize(
+    "available_versions, installed, expected",
+    [
+        pytest.param(["2.1.8", "2.1.7", "2.1.6"], "2.1.7", True, id="older_listed"),
+        pytest.param(["2.1.8", "2.1.7", "2.1.6"], "2.1.8", False, id="latest"),
+        pytest.param(["1.10.0", "1.9.0"], "1.9.0", True, id="numeric_not_lexical"),
+        pytest.param(["1.0.0", "1.0.0-beta"], "1.0.0-beta", True, id="prerelease"),
+        pytest.param(["1.0.0-1", "1.0.0-beta"], "1.0.0-beta", True, id="mixed_types"),
+        pytest.param(["1.0.0+2", "1.0.0+1"], "1.0.0+1", True, id="build_metadata"),
+        pytest.param(["v1.10", "v1.9"], "v1.9", True, id="not_semver"),
+        pytest.param(["2.1.8", "2.1.7"], "2.2.0-dev", None, id="not_listed"),
+    ],
+)
+def test_is_newer_version_with_available_versions(
+    available_versions, installed, expected
+):
+    assert (
+        grafana_plugin_info.PluginInfoModule._is_newer_version(
+            available_versions[0], installed, available_versions
+        )
         is expected
     )
 
