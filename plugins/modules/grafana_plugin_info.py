@@ -116,16 +116,17 @@ local_plugins:
     - C(available_versions) is the list of versions available in the remote repository, newest
       first. It is empty if O(collect_available_versions=false), or if the plugin could not be
       found in the remote repository (for example, if it was installed from a URL).
-    - C(can_update) is true if the remote repository has a newer version than C(installed_version).
-      Versions are not parsed. The order reported by the remote repository is used instead, so a
-      version is newer if it is listed before C(installed_version) in C(available_versions).
+    - C(can_update) depends on which data is collected. Versions are not parsed.
+    - If O(collect_available_versions=true), the order reported by the remote repository is used.
+      C(can_update) is true if a version is listed before C(installed_version) in
+      C(available_versions). It is null if C(installed_version) is not in C(available_versions),
+      for example a pre-release or custom build that the remote repository does not list.
     - If O(collect_available_versions=false) but O(collect_remote_plugins=true), the latest version
       from RV(remote_plugins) is used, and C(can_update) is true if it is different from
       C(installed_version). This matches how M(community.grafana.grafana_plugin) decides whether
-      to install the latest version.
-    - C(can_update) is null if the latest available version could not be determined, or if
-      C(installed_version) is not in C(available_versions), for example a pre-release or custom
-      build that the remote repository does not list.
+      to install the latest version. It can also mean that C(installed_version) is newer than the
+      latest remote version, so installing the latest version would be a downgrade.
+    - C(can_update) is null if the latest available version could not be determined.
   type: dict
   returned: always
   sample:
